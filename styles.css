@@ -249,6 +249,10 @@ fieldset .check { display: flex; }
 #map-canvas { display: block; cursor: crosshair; }
 .map-legend { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
 .map-legend li { display: flex; align-items: center; gap: 8px; }
+.map-legend .lvl.sq { border-radius: 6px; background: var(--gold-soft); }
+.map-legend select { flex: 1; min-width: 0; }
+.map-graph { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.map-graph li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .map-legend .lvl { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--gold); display: grid; place-items: center; font-weight: 700; flex: none; }
 
 /* --- historique --- */

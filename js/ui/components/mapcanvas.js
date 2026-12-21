@@ -1,5 +1,5 @@
 // Dessin d'un plan de donjon sur un canvas (écran Plans, export PNG, impression).
-import { cellAt, noteNumbers, TERRAINS } from '../../data/maps.js';
+import { cellAt, noteNumbers, portalLetters, TERRAINS } from '../../data/maps.js';
 
 const INK = '#1d2329', ROCK = '#39424b', FLOOR = '#f6f0e2', GRID = '#cfc5b0', GOLD = '#b8862e', RED = '#a3382e', WOOD = '#a9793f';
 const COLOR = Object.fromEntries(TERRAINS.map((t) => [t.id, t.color]));
@@ -42,6 +42,7 @@ function drawSymbol(g, k, cx, cy, s, num, m, x, y) {
   else if (k === 'treasure') { g.fillStyle = GOLD; g.beginPath(); g.moveTo(cx, cy - r); g.lineTo(cx + r, cy); g.lineTo(cx, cy + r); g.lineTo(cx - r, cy); g.closePath(); g.fill(); g.stroke(); }
   else if (k === 'monster' || k === 'npc') { circle(r, k === 'monster' ? RED : '#2f5f8a', false); text(g, k === 'monster' ? 'M' : 'P', cx, cy, s * 0.42, '#fff'); }
   else if (k === 'entry') { g.fillStyle = '#2f7a40'; g.beginPath(); g.moveTo(cx, cy - r); g.lineTo(cx + r, cy + r * 0.8); g.lineTo(cx - r, cy + r * 0.8); g.closePath(); g.fill(); g.stroke(); }
+  else if (k === 'portal') { g.fillStyle = GOLD; g.beginPath(); g.roundRect(cx - s * 0.38, cy - s * 0.38, s * 0.76, s * 0.76, s * 0.14); g.fill(); g.stroke(); text(g, String(num ?? 'A'), cx, cy, s * 0.5); }
   else if (k === 'note') { g.strokeStyle = GOLD; g.lineWidth = Math.max(2, s / 10); circle(r * 1.1, '#fff'); text(g, String(num ?? '1'), cx, cy, s * (num > 9 ? 0.4 : 0.5)); }
   g.restore();
 }
@@ -135,8 +136,8 @@ export function drawMap(canvas, m, cell, { preview = null, scale = window.device
   }
   g.stroke();
   for (const l of m.links) drawLink(g, (l.x0 + 0.5) * cell, (l.y0 + 0.5) * cell, (l.x1 + 0.5) * cell, (l.y1 + 0.5) * cell, cell * 0.3);
-  const nums = noteNumbers(m);
-  for (const t of m.tokens) drawSymbol(g, t.k, t.x * cell + cell / 2, t.y * cell + cell / 2, cell, nums.get(t.id), m, t.x, t.y);
+  const nums = noteNumbers(m), letters = portalLetters(m);
+  for (const t of m.tokens) drawSymbol(g, t.k, t.x * cell + cell / 2, t.y * cell + cell / 2, cell, nums.get(t.id) ?? letters.get(t.id), m, t.x, t.y);
   if (preview) drawPreview(g, preview, cell, W, H);
 }
 

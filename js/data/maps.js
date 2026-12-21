@@ -19,7 +19,7 @@ export const SHAPES = [
   { id: 'room', label: 'Salle', hint: 'Glissez d’un coin à l’autre pour tracer une salle rectangulaire.' },
   { id: 'round', label: 'Salle ronde', hint: 'Glissez pour tracer une salle ronde ou ovale.' },
   { id: 'corridor', label: 'Couloir', hint: 'Glissez du départ à l’arrivée : couloir d’une case de large, avec un coude.' },
-  { id: 'link', label: 'Connecteur', hint: 'Glissez d’une salle à une autre pour les relier par un trait (passage, lien entre zones).' },
+  { id: 'link', label: 'Trait de liaison', hint: 'Glissez d’une salle à une autre pour les relier par un trait sur ce plan.' },
   { id: 'wipe', label: 'Effacer zone', hint: 'Glissez pour effacer tout un rectangle (sol et symboles).' },
 ];
 export const SHAPE_IDS = SHAPES.map((t) => t.id);
@@ -28,7 +28,7 @@ export const SHAPE_IDS = SHAPES.map((t) => t.id);
 export const SYMBOL_GROUPS = [
   { label: 'Portes et passages', symbols: [
     { id: 'door', label: 'Porte' }, { id: 'locked', label: 'Porte verrouillée' }, { id: 'secret', label: 'Porte secrète' },
-    { id: 'portcullis', label: 'Herse' }, { id: 'window', label: 'Fenêtre' }, { id: 'stairs', label: 'Escalier' }, { id: 'trapdoor', label: 'Trappe' },
+    { id: 'portcullis', label: 'Herse' }, { id: 'window', label: 'Fenêtre' }, { id: 'stairs', label: 'Escalier' }, { id: 'trapdoor', label: 'Trappe' }, { id: 'portal', label: 'Connecteur vers un plan' },
   ] },
   { label: 'Mobilier et décor', symbols: [
     { id: 'pillar', label: 'Pilier' }, { id: 'statue', label: 'Statue' }, { id: 'altar', label: 'Autel' }, { id: 'fountain', label: 'Puits / fontaine' },
@@ -76,7 +76,7 @@ export function normalizeMap(raw) {
     const key = t.x + ',' + t.y;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.tokens.push({ id: typeof t.id === 'string' && t.id ? t.id : uid(), x: t.x, y: t.y, k: t.k, label: typeof t.label === 'string' ? t.label : '' });
+    out.tokens.push({ id: typeof t.id === 'string' && t.id ? t.id : uid(), x: t.x, y: t.y, k: t.k, label: typeof t.label === 'string' ? t.label : '', ...(t.k === 'portal' ? { to: typeof t.to === 'string' ? t.to : '' } : {}) });
   }
   return out;
 }
@@ -130,6 +130,7 @@ export function placeToken(m, x, y, k) {
   }
   if (!m.cells[key(x, y)]) m.cells[key(x, y)] = 'floor';
   const t = { id: uid(), x, y, k, label: '' };
+  if (k === 'portal') t.to = ''; // identifiant du plan de destination
   m.tokens.push(t);
   return t;
 }
@@ -209,4 +210,26 @@ export function shapeSize(m, shape, x0, y0, x1, y1) {
   if (shape === 'link') { const d = Math.hypot(x1 - x0, y1 - y0); return `${mt(d / sc)} case${d >= 2 ? 's' : ''} · ${mt(d)} m`; }
   if (shape === 'corridor') { const len = w + h - 1; return `${len} case${len > 1 ? 's' : ''} · ${mt(len)} m`; }
   return `${w} × ${h} cases · ${mt(w)} × ${mt(h)} m`;
+}
+
+// Connecteurs vers d'autres plans, lettrés A, B, C… dans l'ordre de pose.
+export function portalLetters(m) {
+  const out = new Map();
+  let n = 0;
+  for (const t of m.tokens) if (t.k === 'portal') { out.set(t.id, n < 26 ? String.fromCharCode(65 + n) : String(n + 1)); n++; }
+  return out;
+}
+
+// Vue globale : pour chaque plan, ses connecteurs et leur destination (null si non choisie ou supprimée).
+export function mapGraph(maps) {
+  const byId = new Map(maps.map((m) => [m.id, m]));
+  return maps.map((m) => {
+    const letters = portalLetters(m);
+    return { map: m, portals: m.tokens.filter((t) => t.k === 'portal').map((t) => ({ token: t, letter: letters.get(t.id), target: byId.get(t.to) || null })) };
+  });
+}
+
+// Retire les destinations qui pointent vers un plan supprimé.
+export function unlinkMap(maps, id) {
+  for (const m of maps) for (const t of m.tokens) if (t.k === 'portal' && t.to === id) t.to = '';
 }

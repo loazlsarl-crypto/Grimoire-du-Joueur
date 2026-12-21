@@ -1,5 +1,5 @@
 // Écran Plans : éditeur de plans de donjon sur grille.
-import { TERRAINS, TERRAIN_IDS, SHAPES, SHAPE_IDS, SYMBOL_GROUPS, paint, eraseAt, placeToken, tokenAt, noteNumbers, shapeCells, shapeSize, applyShape, pushUndo, dropUndo } from '../../data/maps.js';
+import { TERRAINS, TERRAIN_IDS, SHAPES, SHAPE_IDS, SYMBOL_GROUPS, paint, eraseAt, placeToken, tokenAt, noteNumbers, shapeCells, shapeSize, applyShape, pushUndo, dropUndo, mapGraph } from '../../data/maps.js';
 import { nowIso } from '../../data/model.js';
 import { esc, ico } from '../dom.js';
 import { drawMap, drawToolIcon, currentMap, currentTool, cellSize } from '../components/mapcanvas.js';
@@ -21,6 +21,17 @@ export function render(_c, ctx) {
       <button type="button" class="btn primary" data-action="map-new">${ico('plus')} Nouveau plan</button></div>`;
   if (!cur) return head + `<div class="card"><p>Aucun plan pour l’instant. Créez-en un pour dessiner salles, couloirs, portes et repères.</p></div>`;
   const tbtn = (id, label, hint) => `<button type="button" class="tool${tool === id ? ' on' : ''}" data-action="map-tool" data-tool="${id}" aria-pressed="${tool === id}" title="${esc(hint || label)}"><canvas class="tool-ic" width="56" height="56" data-icon="${id}" aria-hidden="true"></canvas><span>${esc(label)}</span></button>`;
+  const graph = mapGraph(maps);
+  const portals = graph.find((g) => g.map === cur).portals;
+  const others = maps.filter((m) => m !== cur);
+  const portalRow = (p) => `<li><span class="lvl sq">${esc(p.letter)}</span>
+      <label class="sr-only" for="portal-${esc(p.token.id)}">Connecteur ${esc(p.letter)} : plan de destination</label>
+      <select id="portal-${esc(p.token.id)}" data-change="map-portal-target" data-portal="${esc(p.token.id)}">
+        <option value="">— choisir le plan —</option>${others.map((m) => `<option value="${esc(m.id)}"${p.target === m ? ' selected' : ''}>${esc(m.name || 'Sans nom')}</option>`).join('')}<option value="+">+ Nouveau plan…</option></select>
+      <button type="button" class="btn small primary" data-action="map-open" data-id="${esc(p.target?.id || '')}"${p.target ? '' : ' disabled'}>Ouvrir</button></li>`;
+  const linked = graph.some((g) => g.portals.length);
+  const overview = `<ul class="map-graph">${graph.map((g) => `<li class="${g.map === cur ? 'on' : ''}"><button type="button" class="btn small${g.map === cur ? ' primary' : ''}" data-action="map-open" data-id="${esc(g.map.id)}"${g.map === cur ? ' aria-current="true"' : ''}>${esc(g.map.name || 'Sans nom')}</button>
+      ${g.portals.length ? g.portals.map((p) => `<span class="tag${p.target ? '' : ' warn'}">${esc(p.letter)} → ${esc(p.target ? p.target.name || 'Sans nom' : 'à relier')}</span>`).join('') : '<span class="hint">aucun connecteur</span>'}</li>`).join('')}</ul>`;
   const nums = noteNumbers(cur);
   const notes = cur.tokens.filter((t) => t.k === 'note');
   return head + `
@@ -50,6 +61,11 @@ export function render(_c, ctx) {
       <div class="map-main">
         <p class="map-dim" id="map-dim" role="status">${cur.cols} × ${cur.rows} cases · 1 case = ${esc(String(cur.scale).replace('.', ','))} m</p>
         <div class="tbl-wrap map-scroll" id="map-scroll"><canvas id="map-canvas" aria-label="Plan ${esc(cur.name)} : ${cur.cols} × ${cur.rows} cases"></canvas></div>
+        <div class="card"><h2>Connecteurs vers d’autres plans</h2>
+          ${portals.length ? `<ul class="map-legend">${portals.map(portalRow).join('')}</ul>` : '<p class="empty">Posez un « connecteur vers un plan » sur une porte, un escalier ou une trappe pour le relier à un autre plan.</p>'}
+          <p class="hint">Avec l’outil « Déplacer », touchez un connecteur sur le plan pour ouvrir sa destination.</p>
+          ${linked || maps.length > 1 ? `<h3>Vue globale</h3>${overview}` : ''}
+        </div>
         <div class="card"><h2>Légende des repères</h2>
           ${notes.length ? `<ul class="map-legend">${notes.map((t) => `<li><span class="lvl">${nums.get(t.id)}</span><label class="sr-only" for="note-${esc(t.id)}">Repère ${nums.get(t.id)}</label><input id="note-${esc(t.id)}" type="text" autocomplete="off" data-input="map-note" data-note="${esc(t.id)}" value="${esc(t.label)}" placeholder="Description du repère ${nums.get(t.id)}"></li>`).join('')}</ul>` : '<p class="empty">Posez des « repères numérotés » sur le plan pour les décrire ici.</p>'}
           <div class="fld"><label for="map-notes">Notes du plan</label><textarea id="map-notes" rows="3" data-input="map-notes">${esc(cur.notes)}</textarea></div>
@@ -85,6 +101,12 @@ export function mount(root, ctx) {
   redraw();
 
   let drag = null;
+  // outil « Déplacer » : toucher un connecteur ouvre le plan de destination
+  canvas.onclick = (e) => {
+    if (tool !== 'pan') return;
+    const p = pos(e); const t = tokenAt(m, p.x, p.y);
+    if (t?.k === 'portal' && ctx.db.maps.some((x) => x.id === t.to)) { ctx.ui.mapId = t.to; ctx.render({ keepScroll: true }); }
+  };
   canvas.onpointerdown = (e) => {
     if (tool === 'pan' || (e.button !== undefined && e.button > 0)) return;
     e.preventDefault();
@@ -94,7 +116,7 @@ export function mount(root, ctx) {
     else if (tool === 'erase' || TERRAIN_IDS.includes(tool)) { drag = { dirty: brush(p) }; redraw(); }
     else { // symbole : la légende change si un repère est posé ou retiré
       placeToken(m, p.x, p.y, tool); changed();
-      if (tool === 'note' || tokenAt(m, p.x, p.y)?.k !== tool) ctx.render(); else redraw();
+      if (tool === 'note' || tool === 'portal' || tokenAt(m, p.x, p.y)?.k !== tool) ctx.render(); else redraw();
       return;
     }
     try { canvas.setPointerCapture(e.pointerId); } catch { /* sans capture */ }

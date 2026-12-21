@@ -1,5 +1,5 @@
 // Plans de donjon : gestion des plans, outils, annulation, export PNG et impression.
-import { MAP_SIZES, newMap, cloneMap, noteNumbers, pushUndo, popUndo } from '../data/maps.js';
+import { MAP_SIZES, newMap, cloneMap, noteNumbers, mapGraph, unlinkMap, pushUndo, popUndo } from '../data/maps.js';
 import { nowIso } from '../data/model.js';
 import { openDialog, confirmDialog, toast } from '../ui/dialogs.js';
 import { buildMapPrint } from '../ui/print.js';
@@ -26,6 +26,12 @@ export const actions = {
     const m = newMap(v);
     ctx.db.maps.push(m);
     open(ctx, m);
+  },
+
+  // ouvre un plan (vue globale, ou destination d'un connecteur)
+  'map-open'(b, ctx) {
+    const m = ctx.db.maps.find((x) => x.id === b.dataset.id);
+    if (m) { ctx.ui.mapId = m.id; ctx.render(); }
   },
 
   'map-tool'(b, ctx) { ctx.ui.mapTool = b.dataset.tool; ctx.render(); },
@@ -60,6 +66,7 @@ export const actions = {
     const m = currentMap(ctx);
     if (!m || !(await confirmDialog('Supprimer ce plan ?', `« ${m.name} » sera supprimé définitivement.`, { ok: 'Supprimer', danger: true }))) return;
     ctx.db.maps.splice(ctx.db.maps.indexOf(m), 1);
+    unlinkMap(ctx.db.maps, m.id);
     if (ctx.ui.mapUndo) delete ctx.ui.mapUndo[m.id];
     open(ctx, ctx.db.maps[0]);
   },
@@ -82,12 +89,29 @@ export const actions = {
 
   'map-print'(_b, ctx) {
     const m = currentMap(ctx);
-    if (m) printHtml(ctx, buildMapPrint(m, snapshotCanvas(m).toDataURL('image/png'), noteNumbers(m)));
+    if (!m) return;
+    const portals = mapGraph(ctx.db.maps).find((g) => g.map === m).portals.map((p) => `${p.letter} → ${p.target ? p.target.name || 'Sans nom' : 'à relier'}`);
+    printHtml(ctx, buildMapPrint(m, snapshotCanvas(m).toDataURL('image/png'), noteNumbers(m), portals));
   },
 };
 
 export const changes = {
   'map-select'(el, ctx) { ctx.ui.mapId = el.value; ctx.render(); },
+
+  // destination d'un connecteur : un plan existant, ou un nouveau plan créé à la volée
+  'map-portal-target'(el, ctx) {
+    const m = currentMap(ctx);
+    const t = m.tokens.find((x) => x.id === el.dataset.portal);
+    if (!t) return;
+    if (el.value === '+') {
+      const target = newMap({ name: `Niveau ${ctx.db.maps.length + 1}`, size: `${m.cols}x${m.rows}` });
+      target.scale = m.scale;
+      ctx.db.maps.push(target);
+      t.to = target.id;
+      toast(`« ${target.name} » créé et relié.`);
+    } else t.to = el.value;
+    changed(ctx, m); ctx.render();
+  },
 };
 
 export const inputs = {

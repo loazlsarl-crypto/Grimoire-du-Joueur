@@ -343,9 +343,22 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.click('[data-tool="link"]');
     await page.evaluate(() => window.scrollTo(0, 0)); const b3 = await page.locator('#map-canvas').boundingBox();
     await page.mouse.move(b3.x + 5 * 24 + 12, b3.y + 3 * 24 + 12); await page.mouse.down(); await page.mouse.move(b3.x + 12 * 24 + 12, b3.y + 3 * 24 + 12, { steps: 2 });
-    eq(await page.textContent('#map-dim'), 'Connecteur : 7 cases · 21 m');
+    eq(await page.textContent('#map-dim'), 'Trait de liaison : 7 cases · 21 m');
     await page.mouse.up();
     eq((await db()).maps[0].links.length, 1, 'connecteur enregistré');
+    await page.click('[data-tool="portal"]');
+    await clickCell(2, 3);
+    await page.selectOption('[data-change="map-portal-target"]', '+');
+    let all = (await db()).maps;
+    eq(all.length, 2, 'nouveau plan créé depuis le connecteur');
+    eq(all[0].tokens.find((t) => t.k === 'portal').to, all[1].id, 'porte reliée au nouveau plan');
+    await page.click('.map-legend [data-action="map-open"]');
+    eq(await page.inputValue('#map-select'), all[1].id, 'le connecteur ouvre le plan de destination');
+    await page.click(`.map-graph [data-action="map-open"][data-id="${all[0].id}"]`);
+    await page.click('[data-tool="pan"]');
+    await clickCell(2, 3);
+    eq(await page.inputValue('#map-select'), all[1].id, 'outil Déplacer : toucher le connecteur ouvre la destination');
+    await page.click(`.map-graph [data-action="map-open"][data-id="${all[0].id}"]`);
     await page.click('[data-action="map-fit"]');
     ok(await page.evaluate(() => { const c = document.querySelector('#map-canvas'), s = document.querySelector('#map-scroll'); return c.clientWidth <= s.clientWidth; }), 'vue d’ensemble : le plan tient dans la largeur');
     await page.click('[data-action="map-zoom"][data-step="6"]');
@@ -361,7 +374,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     exported = fs.readFileSync(await dl.path(), 'utf8');
     await page.waitForTimeout(300);
     const data = JSON.parse(exported);
-    eq(data.app, 'grimoire-du-joueur'); eq(data.characters.length, 4); eq(data.maps.length, 1, 'plans inclus dans l’export du groupe');
+    eq(data.app, 'grimoire-du-joueur'); eq(data.characters.length, 4); eq(data.maps.length, 2, 'plans inclus dans l’export du groupe');
     const before = await db();
     // modifier puis réimporter en mode remplacement
     await page.evaluate(() => { window.__grimoire.db.characters[0].identity.name = 'Modifié'; });

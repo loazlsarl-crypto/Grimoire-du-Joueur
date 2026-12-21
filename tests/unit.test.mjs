@@ -327,3 +327,21 @@ test('plans : connecteur entre salles', () => {
   assert.ok(popUndo(stacks, m)); assert.equal(m.links.length, 1);
   assert.equal(applyShape(m, 'wipe', 10, 1, 12, 3), 10, '9 cases + le connecteur');
 });
+
+import { portalLetters, mapGraph, unlinkMap } from '../js/data/maps.js';
+
+test('plans : connecteur d’une porte vers un autre plan, vue globale', () => {
+  const a = newMap({ name: 'Rez-de-chaussée', size: '30x20' }), b = newMap({ name: 'Cave', size: '30x20' });
+  const p1 = placeToken(a, 3, 3, 'portal'); const p2 = placeToken(a, 8, 3, 'portal'); placeToken(a, 5, 5, 'note');
+  assert.equal(p1.to, '');
+  p1.to = b.id;
+  assert.deepEqual([...portalLetters(a).values()], ['A', 'B']);
+  const g = mapGraph([a, b]);
+  assert.equal(g[0].portals[0].target, b); assert.equal(g[0].portals[1].target, null); assert.equal(g[1].portals.length, 0);
+  const n = normalizeMap(JSON.parse(JSON.stringify(a)));
+  assert.equal(n.tokens.find((t) => t.id === p1.id).to, b.id, 'destination conservée');
+  assert.equal(cloneMap(a).tokens[0].to, b.id);
+  assert.ok(!('to' in n.tokens.find((t) => t.k === 'note')));
+  unlinkMap([a], b.id);
+  assert.equal(p1.to, '', 'plan supprimé : connecteur à relier'); assert.equal(p2.to, '');
+});

@@ -202,9 +202,10 @@ export function buildPrint(what, c) {
 }
 
 // Page d'un plan de donjon : image du plan, légende des repères et notes.
-export function buildMapPrint(m, imageUrl, numbers) {
+export function buildMapPrint(m, imageUrl, numbers, portals = []) {
   return `<section class="ppage pmap"><header><span>Plan de donjon</span><span>${esc(m.cols)} × ${esc(m.rows)} cases</span></header><h1>${esc(m.name)}</h1>
     <img src="${imageUrl}" alt="">
     ${m.tokens.filter((t) => t.k === 'note').map((t) => `<p><b>${numbers.get(t.id)}.</b> ${esc(t.label)}</p>`).join('')}
+    ${portals.length ? `<p><b>Connecteurs :</b> ${portals.map(esc).join(' · ')}</p>` : ''}
     ${m.notes ? `<p class="pnotes">${esc(m.notes)}</p>` : ''}</section>`;
 }
