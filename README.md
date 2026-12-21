@@ -175,3 +175,9 @@ conservés, injection HTML neutralisée, hors ligne après chargement, absence d
 
 `npm install` puis `npm run build:html` produit `dist/grimoire-du-joueur.html` : toute l'application dans un fichier, à ouvrir directement dans un navigateur (double-clic), sans serveur.
 Les données restent dans le navigateur qui a ouvert le fichier ; le fonctionnement hors ligne est naturel, mais l'installation comme application (PWA) n'est possible que sur un site en https.
+
+## Mise en ligne sur GitHub Pages
+
+Le site est statique et n'utilise que des chemins relatifs : il fonctionne tel quel dans un sous-dossier (`https://<compte>.github.io/Grimoire-du-Joueur/`).
+Dans le dépôt : Settings → Pages → Source « Deploy from a branch », branche `main`, dossier `/ (root)`. Le fichier `.nojekyll` évite tout traitement Jekyll.
+Après chaque mise à jour, changer la version dans `service-worker.js` pour que les téléphones récupèrent les nouveaux fichiers.
