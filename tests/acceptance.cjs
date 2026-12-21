@@ -313,6 +313,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.fill('#nm-name', 'Crypte');
     await confirmModal('Créer');
     const at = (cx, cy) => [box.x + cx * 24 + 12, box.y + cy * 24 + 12];
+    const openMods = async () => { if (!(await page.locator('#map-mods').evaluate((d) => d.open))) await page.click('#map-mods > summary'); };
     {
       const tap = async () => { await page.evaluate(() => window.scrollTo(0, 0)); const bb = await page.locator('#map-canvas').boundingBox(); await page.mouse.click(bb.x + 60, bb.y + 60); };
       await tap(); await page.mouse.move(300, 500); await page.mouse.down(); await page.mouse.move(420, 560); await page.mouse.up();
@@ -331,6 +332,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     let m = (await db()).maps[0];
     eq(Object.keys(m.cells).length, 20, 'salle 5 × 4');
     const clickCell = async (cx, cy) => { await page.evaluate(() => window.scrollTo(0, 0)); const bb = await page.locator('#map-canvas').boundingBox(); await page.mouse.click(bb.x + cx * 24 + 12, bb.y + cy * 24 + 12); };
+    await openMods();
     await page.click('.map-tools [data-tool="door"]');
     await clickCell(2, 3);
     await page.click('.map-tools [data-tool="note"]');
@@ -338,7 +340,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     m = (await db()).maps[0];
     eq(m.tokens.map((t) => t.k).join(), 'door,note');
     await page.fill(`[data-note="${m.tokens[1].id}"]`, 'Sarcophage');
-    await page.click('.map-bar [data-action="map-undo"]');
+    await page.click('.map-status [data-action="map-undo"]');
     eq((await db()).maps[0].tokens.length, 1, 'annulation du repère');
     await page.click('.map-tools [data-tool="erase"]');
     await page.evaluate(() => window.scrollTo(0, 0)); const box2 = await page.locator('#map-canvas').boundingBox();
@@ -354,6 +356,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     eq(await page.textContent('#map-dim'), 'Trait de liaison : 7 cases · 7 m');
     await page.mouse.up();
     eq((await db()).maps[0].links.length, 1, 'connecteur enregistré');
+    await openMods();
     await page.click('.map-tools [data-tool="portal"]');
     await clickCell(2, 3);
     await page.selectOption('[data-change="map-portal-target"]', '+');

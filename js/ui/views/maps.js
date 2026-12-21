@@ -1,7 +1,7 @@
 // Écran Plans : éditeur de plans de donjon sur grille.
-import { TERRAINS, TERRAIN_IDS, SHAPES, SHAPE_IDS, SYMBOL_GROUPS, paint, eraseAt, placeToken, tokenAt, noteNumbers, shapeCells, shapeSize, applyShape, pushUndo, dropUndo, popUndo, mapGraph, SYMBOLS } from '../../data/maps.js';
+import { TERRAINS, TERRAIN_IDS, SHAPES, SHAPE_IDS, SYMBOL_GROUPS, paint, eraseAt, placeToken, tokenAt, noteNumbers, shapeCells, shapeSize, applyShape, pushUndo, dropUndo, popUndo, mapGraph, SYMBOLS, SYMBOL_IDS } from '../../data/maps.js';
 import { nowIso } from '../../data/model.js';
-import { esc, ico } from '../dom.js';
+import { esc, ico, section } from '../dom.js';
 import { drawMap, drawToolIcon, currentMap, currentTool, cellSize } from '../components/mapcanvas.js';
 
 export const title = 'Plans';
@@ -22,6 +22,7 @@ export function render(_c, ctx) {
       <button type="button" class="btn primary" data-action="map-new">${ico('plus')} Nouveau plan</button></div>`;
   if (!cur) return head + `<div class="card"><p>Aucun plan pour l’instant. Créez-en un pour dessiner salles, couloirs, portes et repères.</p></div>`;
   const tbtn = (id, label, hint) => `<button type="button" class="tool${tool === id ? ' on' : ''}" data-action="map-tool" data-tool="${id}" aria-pressed="${tool === id}" title="${esc(hint || label)}"><canvas class="tool-ic" width="56" height="56" data-icon="${id}" aria-hidden="true"></canvas><span>${esc(label)}</span></button>`;
+  const isModule = TERRAIN_IDS.includes(tool) || SYMBOL_IDS.includes(tool);
   const graph = mapGraph(maps);
   const portals = graph.find((g) => g.map === cur).portals;
   const others = maps.filter((m) => m !== cur);
@@ -38,35 +39,39 @@ export function render(_c, ctx) {
   return head + `
     <div class="card map-bar">
       <div class="fld"><label for="map-select">Plan</label><select id="map-select" data-change="map-select">${maps.map((m) => `<option value="${esc(m.id)}"${m.id === cur.id ? ' selected' : ''}>${esc(m.name || 'Sans nom')}</option>`).join('')}</select></div>
-      <div class="fld"><label for="map-name">Nom du plan</label><input id="map-name" type="text" autocomplete="off" data-input="map-name" value="${esc(cur.name)}"></div>
-      <div class="fld"><label for="map-scale">Échelle (mètres par case)</label><input id="map-scale" type="text" inputmode="decimal" autocomplete="off" data-input="map-scale" value="${esc(String(cur.scale).replace('.', ','))}"></div>
-      <div class="row-actions">
-        <button type="button" class="btn small" data-action="map-undo">${ico('undo')} Annuler</button>
-        <button type="button" class="btn small" data-action="map-zoom" data-step="-6" aria-label="Réduire">${ico('minus')}</button>
-        <button type="button" class="btn small" data-action="map-zoom" data-step="6" aria-label="Agrandir">${ico('plus')}</button>
-        <button type="button" class="btn small" data-action="map-fit">${ico('map')} Vue d’ensemble</button>
-        <button type="button" class="btn small" data-action="map-png">${ico('save')} Image PNG</button>
-        <button type="button" class="btn small" data-action="map-print">${ico('print')} Imprimer</button>
-        <button type="button" class="btn small" data-action="map-dup">${ico('copy')} Dupliquer</button>
-        <button type="button" class="btn small danger" data-action="map-clear">Tout effacer</button>
-        <button type="button" class="btn small danger" data-action="map-del">${ico('trash')} Supprimer</button>
-      </div>
     </div>
     <div class="map-layout">
-      <div class="card map-tools" role="toolbar" aria-label="Modules de dessin">
-        <h2>Tracer</h2><div class="tool-grid">${SHAPES.map((t) => tbtn(t.id, t.label, t.hint)).join('')}${tbtn('erase', 'Gomme', HINTS.erase)}${tbtn('pan', 'Déplacer', HINTS.pan)}</div>
-        <h2>Terrains</h2><div class="tool-grid">${TERRAINS.map((t) => tbtn(t.id, t.label, HINTS[t.id])).join('')}</div>
-        ${SYMBOL_GROUPS.map((g) => `<h2>${esc(g.label)}</h2><div class="tool-grid">${g.symbols.map((sy) => tbtn(sy.id, sy.label)).join('')}</div>`).join('')}
-        <p class="hint" id="map-hint">${esc(HINTS[tool] || SYMBOL_HINT)}</p>
+      <div class="map-tools" role="toolbar" aria-label="Outils de dessin">
+        <div class="card map-trace">
+          <div class="tool-grid">${SHAPES.map((t) => tbtn(t.id, t.label, t.hint)).join('')}${tbtn('erase', 'Gomme', HINTS.erase)}${tbtn('pan', 'Déplacer', HINTS.pan)}</div>
+          <p class="hint" id="map-hint">${esc(HINTS[tool] || SYMBOL_HINT)}</p>
+        </div>
+        ${section('Modules', `<div class="map-mods">
+          <h3>Terrains</h3><div class="tool-grid">${TERRAINS.map((t) => tbtn(t.id, t.label, HINTS[t.id])).join('')}</div>
+          ${SYMBOL_GROUPS.map((g) => `<h3>${esc(g.label)}</h3><div class="tool-grid">${g.symbols.map((sy) => tbtn(sy.id, sy.label)).join('')}</div>`).join('')}
+        </div>`, { open: isModule, id: 'map-mods' })}
       </div>
       <div class="map-main">
         <div class="map-status">
           <span class="tag${tool === 'pan' ? '' : ' warn'}" id="map-tool-now">Outil : ${esc(LABELS[tool])}</span>
           <p class="map-dim" id="map-dim" role="status">${cur.cols} × ${cur.rows} cases · 1 case = ${esc(String(cur.scale).replace('.', ','))} m</p>
+          <button type="button" class="btn small" data-action="map-zoom" data-step="-6" aria-label="Réduire">${ico('minus')}</button>
+          <button type="button" class="btn small" data-action="map-zoom" data-step="6" aria-label="Agrandir">${ico('plus')}</button>
+          <button type="button" class="btn small" data-action="map-fit">${ico('map')} Vue d’ensemble</button>
           <button type="button" class="btn small" data-action="map-undo" data-place="canvas">${ico('undo')} Annuler</button>
           ${tool === 'pan' ? '' : `<button type="button" class="btn small" data-action="map-tool" data-tool="pan" data-place="canvas">Arrêter de dessiner</button>`}
         </div>
         <div class="tbl-wrap map-scroll" id="map-scroll"><canvas id="map-canvas" aria-label="Plan ${esc(cur.name)} : ${cur.cols} × ${cur.rows} cases"></canvas></div>
+        ${section('Réglages du plan', `<div class="map-set">
+      <div class="fld"><label for="map-name">Nom du plan</label><input id="map-name" type="text" autocomplete="off" data-input="map-name" value="${esc(cur.name)}"></div>
+      <div class="fld"><label for="map-scale">Échelle (mètres par case)</label><input id="map-scale" type="text" inputmode="decimal" autocomplete="off" data-input="map-scale" value="${esc(String(cur.scale).replace('.', ','))}"></div>
+      <div class="row-actions">
+        <button type="button" class="btn small" data-action="map-png">${ico('save')} Image PNG</button>
+        <button type="button" class="btn small" data-action="map-print">${ico('print')} Imprimer</button>
+        <button type="button" class="btn small" data-action="map-dup">${ico('copy')} Dupliquer</button>
+        <button type="button" class="btn small danger" data-action="map-clear">Tout effacer</button>
+        <button type="button" class="btn small danger" data-action="map-del">${ico('trash')} Supprimer</button>
+      </div></div>`, { open: false, id: 'map-settings' })}
         <div class="card"><h2>Connecteurs vers d’autres plans</h2>
           ${portals.length ? `<ul class="map-legend">${portals.map(portalRow).join('')}</ul>` : '<p class="empty">Posez un « connecteur vers un plan » sur une porte, un escalier ou une trappe pour le relier à un autre plan.</p>'}
           <p class="hint">Avec l’outil « Déplacer », touchez un connecteur sur le plan pour ouvrir sa destination.</p>
