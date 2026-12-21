@@ -1,5 +1,5 @@
 // Service worker : cache local versionné des ressources statiques (fonctionnement hors réseau).
-const VERSION = 'grimoire-v1.10.0';
+const VERSION = 'grimoire-v1.11.0';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/actions/backup.js',
@@ -50,7 +50,7 @@ const ASSETS = [
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' }))) /* jamais le cache HTTP : sinon d'anciens fichiers */).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {

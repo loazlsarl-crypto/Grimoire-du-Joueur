@@ -69,7 +69,7 @@ export function normalizeMap(raw) {
   // pièce de chaque case tracée comme salle (les couloirs et le sol peint n'en ont pas)
   if (m.rooms && typeof m.rooms === 'object') {
     for (const [k, v] of Object.entries(m.rooms)) if (out.cells[k] && typeof v === 'string' && /^[\w-]{1,40}$/.test(v)) out.rooms[k] = v;
-  }
+  } else roomsFromFloor(out); // plan d'avant les pièces : chaque zone de sol d'un seul tenant devient une pièce
   const int = (v) => Number.isInteger(v) && Math.abs(v) <= MAP_LIMIT;
   for (const l of Array.isArray(m.links) ? m.links : []) {
     if (l && int(l.x0) && int(l.x1) && int(l.y0) && int(l.y1) && (l.x0 !== l.x1 || l.y0 !== l.y1)) out.links.push({ id: typeof l.id === 'string' && l.id ? l.id : uid(), x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1 });
@@ -216,6 +216,21 @@ export function applyShape(m, shape, x0, y0, x1, y1) {
 }
 
 const SIDES = [['e', 1, 0], ['s', 0, 1], ['w', -1, 0], ['n', 0, -1]];
+
+// Anciens plans : chaque zone de sol d'un seul tenant (cases voisines par un côté) devient une pièce,
+// pour qu'une salle tracée ensuite à côté garde un mur avec elle.
+export function roomsFromFloor(m) {
+  const rooms = (m.rooms ||= {});
+  for (const start of Object.keys(m.cells)) {
+    if (rooms[start]) continue;
+    const id = uid(); const todo = [start]; rooms[start] = id;
+    while (todo.length) {
+      const [x, y] = todo.pop().split(',').map(Number);
+      for (const [, dx, dy] of SIDES) { const k = key(x + dx, y + dy); if (m.cells[k] && !rooms[k]) { rooms[k] = id; todo.push(k); } }
+    }
+  }
+  return m;
+}
 const roomOf = (m, x, y) => (m.cells[key(x, y)] && m.rooms?.[key(x, y)]) || null;
 
 // Murs intérieurs : bords entre deux cases de pièces différentes (chaque bord une fois, côté est ou sud).

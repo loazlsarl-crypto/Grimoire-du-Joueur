@@ -68,7 +68,20 @@ async function boot() {
     main().innerHTML = `<div class="banner err">Impossible de démarrer : ${esc(e.message)}</div>`;
   }
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-    navigator.serviceWorker.register('service-worker.js').catch(() => { /* cadre sans service worker */ });
+    // nouvelle version installée pendant que l'application est ouverte : on enregistre, puis on recharge
+    // pour l'utiliser tout de suite (sinon elle ne servirait qu'au lancement suivant)
+    const hadController = !!navigator.serviceWorker.controller;
+    let reloading = false;
+    navigator.serviceWorker.addEventListener('controllerchange', async () => {
+      if (!hadController || reloading) return;
+      reloading = true;
+      try { await ctx.flush(); } catch { /* rien à enregistrer */ }
+      location.reload();
+    });
+    navigator.serviceWorker.register('service-worker.js').then((reg) => {
+      // application installée laissée en arrière-plan : vérifier la version à chaque retour
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => { /* cadre sans service worker */ });
   }
 }
 

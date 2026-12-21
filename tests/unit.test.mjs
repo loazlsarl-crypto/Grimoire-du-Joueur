@@ -396,3 +396,17 @@ test('plans : deux salles collées gardent un mur, une porte posée contre ce mu
   assert.equal(n.rooms['50,50'], undefined, 'pièce sans case ignorée'); assert.equal(n.rooms['0,0'], undefined, 'identifiant invalide ignoré');
   assert.equal(n.rooms['0,1'], m.rooms['0,1']);
 });
+
+test('plans : un ancien plan reçoit ses pièces, une salle tracée à côté garde un mur', () => {
+  const cells = {};
+  for (let x = 0; x < 3; x++) for (let y = 0; y < 3; y++) cells[x + ',' + y] = 'floor';
+  cells['3,1'] = 'floor'; cells['4,1'] = 'floor';                  // couloir attaché à la première salle
+  for (let x = 8; x < 10; x++) for (let y = 0; y < 2; y++) cells[x + ',' + y] = 'water'; // salle isolée
+  const old = normalizeMap({ name: 'Ancien', cols: 30, rows: 20, cells, tokens: [], links: [] });
+  assert.equal(new Set(Object.values(old.rooms)).size, 2, 'deux zones de sol d’un seul tenant, deux pièces');
+  assert.equal(old.rooms['4,1'], old.rooms['0,0'], 'le couloir attaché reste avec sa salle');
+  assert.equal(roomWalls(old).length, 0, 'aucun mur ajouté dans l’ancien dessin');
+  applyShape(old, 'room', 5, 0, 7, 2);
+  assert.deepEqual(roomWalls(old).map((w) => `${w.x},${w.y},${w.side}`).sort(), ['4,1,e', '7,0,e', '7,1,e'], 'murs avec le couloir et la salle voisins');
+  assert.equal(normalizeMap(old).rooms['5,0'], old.rooms['5,0'], 'pièces conservées ensuite, sans nouvelle répartition');
+});
