@@ -367,3 +367,32 @@ test('plans : sans taille fixe, la zone dessinée délimite le plan', () => {
   assert.deepEqual(mapView(m, { margin: 2 }), { x: -6, y: 0, cols: 29, rows: 12 }, 'dessin + marge');
   assert.deepEqual(mapView(m, { margin: 2, minCols: 40, minRows: 20 }), { x: -11, y: -4, cols: 40, rows: 20 }, 'complété et centré');
 });
+
+import { roomWalls, doorSide } from '../js/data/maps.js';
+
+test('plans : deux salles collées gardent un mur, une porte posée contre ce mur les relie', () => {
+  const m = newMap();
+  applyShape(m, 'room', 0, 0, 2, 2);
+  applyShape(m, 'room', 3, 0, 5, 1);
+  const walls = roomWalls(m);
+  assert.deepEqual(walls.map((w) => `${w.x},${w.y},${w.side}`).sort(), ['2,0,e', '2,1,e'], 'mur sur le bord commun seulement');
+  applyShape(m, 'room', 1, 1, 4, 4);
+  assert.equal(m.rooms['1,1'], m.rooms['0,0'], 'une case déjà dans une pièce lui reste');
+  assert.notEqual(m.rooms['1,3'], m.rooms['0,0']);
+  applyShape(m, 'corridor', 6, 0, 9, 0);
+  assert.equal(m.rooms['6,0'], undefined, 'un couloir ne forme pas de pièce');
+  assert.ok(!roomWalls(m).some((w) => w.x === 5 && w.y === 0 && w.side === 'e'), 'pas de mur entre une pièce et un couloir');
+  const d = placeToken(m, 2, 0, 'door');
+  assert.equal(doorSide(m, d), 'e', 'la porte se place dans le mur commun');
+  const t = placeToken(m, 0, 0, 'altar');
+  assert.equal(doorSide(m, t), null, 'seules les portes vont dans un mur');
+  assert.equal(doorSide(m, placeToken(m, 8, 0, 'door')), null, 'porte dans un couloir : posée sur sa case');
+  const stacks = {}; pushUndo(stacks, m);
+  applyShape(m, 'wipe', 3, 0, 3, 0);
+  assert.equal(m.rooms['3,0'], undefined, 'effacer retire la case de sa pièce');
+  popUndo(stacks, m); assert.ok(m.rooms['3,0'], 'annulation restaure la pièce');
+  assert.equal(eraseAt(m, 3, 1), 'cell'); assert.equal(m.rooms['3,1'], undefined);
+  const n = normalizeMap({ ...m, rooms: { ...m.rooms, '50,50': 'x', '0,0': '<b>' } });
+  assert.equal(n.rooms['50,50'], undefined, 'pièce sans case ignorée'); assert.equal(n.rooms['0,0'], undefined, 'identifiant invalide ignoré');
+  assert.equal(n.rooms['0,1'], m.rooms['0,1']);
+});

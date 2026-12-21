@@ -2,7 +2,7 @@
 import { TERRAINS, TERRAIN_IDS, SHAPES, SHAPE_IDS, SYMBOL_GROUPS, paint, eraseAt, placeToken, tokenAt, noteNumbers, shapeCells, shapeSize, applyShape, pushUndo, dropUndo, popUndo, mapGraph, SYMBOLS, SYMBOL_IDS, mapView, contentBounds, extentLabel } from '../../data/maps.js';
 import { nowIso } from '../../data/model.js';
 import { esc, ico, section } from '../dom.js';
-import { drawMap, drawToolIcon, currentMap, currentTool, cellSize } from '../components/mapcanvas.js';
+import { drawMap, drawToolIcon, currentMap, currentTool, cellSize, CELL_MIN, CELL_MAX } from '../components/mapcanvas.js';
 
 export const title = 'Plans';
 
@@ -113,7 +113,8 @@ export function mount(root, ctx) {
   };
 
   root.querySelectorAll('canvas.tool-ic').forEach(drawToolIcon);
-  canvas.style.touchAction = tool === 'pan' ? 'auto' : 'none';
+  // un doigt fait défiler (outil Déplacer) ou dessine ; deux doigts zooment le plan, jamais la page
+  canvas.style.touchAction = tool === 'pan' ? 'pan-x pan-y' : 'none';
   redraw();
   // position de lecture gardée en cases (centre de la fenêtre) : stable quand le plan s'agrandit ou au zoom
   const saved = ctx.ui.mapCenter?.[m.id];
@@ -122,6 +123,7 @@ export function mount(root, ctx) {
   box.scrollLeft = (center.x - view.x) * cell - box.clientWidth / 2;
   box.scrollTop = (center.y - view.y) * cell - box.clientHeight / 2;
   box.onscroll = () => {
+    if (zoom) return;
     (ctx.ui.mapCenter ||= {})[m.id] = { x: view.x + (box.scrollLeft + box.clientWidth / 2) / cell, y: view.y + (box.scrollTop + box.clientHeight / 2) / cell };
   };
 
@@ -142,22 +144,25 @@ export function mount(root, ctx) {
     pushUndo(stacks, m);
     if (SHAPE_IDS.includes(tool)) { const q = clamp(p); drag = { shape: true, x0: q.x, y0: q.y, x1: q.x, y1: q.y }; showShape(drag); }
     else if (tool === 'erase' || TERRAIN_IDS.includes(tool)) { drag = { dirty: brush(p) }; redraw(); }
-    else { // symbole : la légende change si un repère est posé ou retiré
-      placeToken(m, p.x, p.y, tool); changed();
-      if (tool === 'note' || tool === 'portal' || tokenAt(m, p.x, p.y)?.k !== tool) ctx.render(); else redraw();
-      return;
-    }
+    else drag = { symbol: true, x: p.x, y: p.y }; // posé au lever du doigt : un pincement ne pose rien
     try { canvas.setPointerCapture(e.pointerId); } catch { /* sans capture */ }
   };
   canvas.onpointermove = (e) => {
     if (!drag) return;
     const p = pos(e);
+    if (drag.symbol) return;
     if (drag.shape) { const q = clamp(p); drag.x1 = q.x; drag.y1 = q.y; showShape(drag); }
     else if (brush(p)) { drag.dirty = true; redraw(); }
   };
   canvas.onpointercancel = cancel;
   canvas.onpointerup = () => {
     if (!drag) return;
+    if (drag.symbol) { // la légende change si un repère est posé ou retiré
+      const { x, y } = drag; drag = null;
+      placeToken(m, x, y, tool); changed();
+      if (tool === 'note' || tool === 'portal' || tokenAt(m, x, y)?.k !== tool) ctx.render(); else redraw();
+      return;
+    }
     // une forme se trace en glissant : un simple toucher (une seule case) ne crée rien
     const tap = drag.shape && drag.x0 === drag.x1 && drag.y0 === drag.y1;
     const dirty = drag.shape ? !tap && applyShape(m, tool, drag.x0, drag.y0, drag.x1, drag.y1) > 0 : drag.dirty;
@@ -165,4 +170,52 @@ export function mount(root, ctx) {
     drag = null;
     if (dirty) { changed(); ctx.render(); } else { dropUndo(stacks, m); redraw(); }
   };
+
+  // Zoom à deux doigts (et Ctrl + molette, ou pincement du pavé tactile) : aperçu immédiat par mise à
+  // l'échelle, puis le plan est redessiné net à la nouvelle taille. Le point entre les doigts reste en place.
+  let zoom = null;
+  const zoomStart = (cx, cy) => {
+    const r = box.getBoundingClientRect();
+    zoom = { mx: view.x + (box.scrollLeft + cx - r.left) / cell, my: view.y + (box.scrollTop + cy - r.top) / cell, next: cell };
+    canvas.style.transformOrigin = '0 0';
+  };
+  const zoomTo = (next, cx, cy) => {
+    zoom.next = Math.max(CELL_MIN, Math.min(CELL_MAX, next));
+    const r = box.getBoundingClientRect();
+    canvas.style.transform = `scale(${zoom.next / cell})`;
+    box.scrollLeft = (zoom.mx - view.x) * zoom.next - (cx - r.left);
+    box.scrollTop = (zoom.my - view.y) * zoom.next - (cy - r.top);
+  };
+  const zoomEnd = () => {
+    if (!zoom) return;
+    const z = zoom; zoom = null;
+    (ctx.ui.mapCenter ||= {})[m.id] = { x: view.x + (box.scrollLeft + box.clientWidth / 2) / z.next, y: view.y + (box.scrollTop + box.clientHeight / 2) / z.next };
+    const next = Math.round(z.next);
+    if (next === cell) { canvas.style.transform = ''; return; }
+    ctx.ui.mapCell = next;
+    ctx.render();
+  };
+  const pair = (e) => { const [a, b] = e.touches; return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2 }; };
+  box.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();
+    cancel(); // le premier doigt ne dessine rien
+    const t = pair(e); zoomStart(t.x, t.y); zoom.d0 = t.d;
+  }, { passive: false });
+  box.addEventListener('touchmove', (e) => {
+    if (!zoom || e.touches.length !== 2) return;
+    if (e.cancelable) e.preventDefault();
+    const t = pair(e); zoomTo(cell * t.d / zoom.d0, t.x, t.y);
+  }, { passive: false });
+  const lift = (e) => { if (zoom?.d0 && e.touches.length < 2) zoomEnd(); };
+  box.addEventListener('touchend', lift);
+  box.addEventListener('touchcancel', lift);
+  let wheelEnd = 0;
+  box.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    if (!zoom) zoomStart(e.clientX, e.clientY);
+    zoomTo(zoom.next * Math.exp(-e.deltaY / 300), e.clientX, e.clientY);
+    clearTimeout(wheelEnd); wheelEnd = setTimeout(zoomEnd, 200);
+  }, { passive: false });
 }

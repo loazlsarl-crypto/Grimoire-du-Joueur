@@ -401,6 +401,52 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     ok(painted > 1000, 'le plan est dessiné sur le canvas');
   });
 
+  await check('zoom à deux doigts sur le plan (téléphone) et Ctrl + molette (ordinateur)', async () => {
+    const tctx = await browser.newContext({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+    const tp = await tctx.newPage();
+    try {
+      await tp.goto(BASE + '#plans'); await tp.waitForFunction(() => window.__grimoire?.db);
+      await tp.click('[data-action="map-new"]'); await tp.locator('.modal .btn', { hasText: 'Créer' }).click();
+      await tp.evaluate(() => { const g = window.__grimoire, m = g.db.maps[0]; for (let x = 0; x < 10; x++) for (let y = 0; y < 6; y++) m.cells[x + ',' + y] = 'floor'; g.render(); });
+      await tp.click('.map-trace [data-tool="room"]');
+      await tp.locator('#map-scroll').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const bb = await tp.locator('#map-scroll').boundingBox();
+      const mx = Math.round(bb.x + bb.width / 2), my = Math.round(bb.y + bb.height / 2);
+      const under = () => tp.evaluate(([x, y]) => { const c = document.querySelector('#map-canvas'), r = c.getBoundingClientRect(), cell = +c.dataset.cell; return [+c.dataset.x0 + (x - r.left) / cell, +c.dataset.y0 + (y - r.top) / cell]; }, [mx, my]);
+      const cdp = await tctx.newCDPSession(tp);
+      const pinch = async (from, to) => {
+        const pts = (d) => [{ x: mx - d, y: my, id: 1 }, { x: mx + d, y: my, id: 2 }];
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pts(from) });
+        for (let i = 1; i <= 6; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: pts(from + (to - from) * i / 6) });
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+        await tp.waitForTimeout(150);
+      };
+      const cell0 = await tp.evaluate(() => +document.querySelector('#map-canvas').dataset.cell);
+      const [ux, uy] = await under();
+      await pinch(30, 45);
+      const cell1 = await tp.evaluate(() => +document.querySelector('#map-canvas').dataset.cell);
+      ok(cell1 >= cell0 * 1.4 && cell1 <= cell0 * 1.6, `écarter deux doigts agrandit le plan (${cell0} → ${cell1})`);
+      const [vx, vy] = await under();
+      ok(Math.abs(vx - ux) < 1 && Math.abs(vy - uy) < 1, 'le point entre les doigts reste en place');
+      eq(await tp.evaluate(() => Object.keys(window.__grimoire.db.maps[0].cells).length), 60, 'un pincement ne dessine rien');
+      await pinch(80, 20);
+      ok(await tp.evaluate(() => +document.querySelector('#map-canvas').dataset.cell) < cell1, 'rapprocher deux doigts réduit le plan');
+      await tp.click('.map-trace [data-tool="pan"]');
+      await tp.locator('#map-scroll').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const c2 = await tp.evaluate(() => +document.querySelector('#map-canvas').dataset.cell);
+      await pinch(30, 60);
+      ok(await tp.evaluate(() => +document.querySelector('#map-canvas').dataset.cell) > c2, 'zoom aussi avec l’outil Déplacer');
+    } finally { await tctx.close(); }
+    await go('plans');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const before = await page.evaluate(() => +document.querySelector('#map-canvas').dataset.cell);
+    const sb = await page.locator('#map-scroll').boundingBox();
+    await page.mouse.move(sb.x + sb.width / 2, sb.y + 100);
+    await page.keyboard.down('Control'); await page.mouse.wheel(0, 200); await page.keyboard.up('Control');
+    await page.waitForTimeout(400);
+    ok(await page.evaluate(() => +document.querySelector('#map-canvas').dataset.cell) < before, 'Ctrl + molette zoome le plan');
+  });
+
   console.log('Sauvegarde');
   let exported;
   await check('export JSON fidèle puis import en remplacement', async () => {

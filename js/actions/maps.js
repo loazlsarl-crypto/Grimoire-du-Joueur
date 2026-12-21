@@ -3,7 +3,7 @@ import { newMap, cloneMap, noteNumbers, mapGraph, unlinkMap, pushUndo, popUndo, 
 import { nowIso } from '../data/model.js';
 import { openDialog, confirmDialog, toast } from '../ui/dialogs.js';
 import { buildMapPrint } from '../ui/print.js';
-import { drawMap, currentMap, cellSize } from '../ui/components/mapcanvas.js';
+import { drawMap, currentMap, cellSize, CELL_MIN, CELL_MAX } from '../ui/components/mapcanvas.js';
 import { printHtml } from './backup.js';
 
 const changed = (ctx, m) => { m.updatedAt = nowIso(); ctx.save(); };
@@ -36,7 +36,7 @@ export const actions = {
 
   'map-tool'(b, ctx) { ctx.ui.mapTool = b.dataset.tool; ctx.render(); },
 
-  'map-zoom'(b, ctx) { ctx.ui.mapCell = Math.max(6, Math.min(48, cellSize(ctx) + Number(b.dataset.step))); ctx.render(); },
+  'map-zoom'(b, ctx) { ctx.ui.mapCell = Math.max(CELL_MIN, Math.min(CELL_MAX, cellSize(ctx) + Number(b.dataset.step))); ctx.render(); },
 
   // vue d'ensemble : tout le dessin tient dans la zone visible, centré
   'map-fit'(_b, ctx) {
@@ -46,7 +46,7 @@ export const actions = {
     if (!b) { toast('Le plan est vide : tracez une salle pour commencer.'); return; }
     const cols = b.x1 - b.x0 + 3, rows = b.y1 - b.y0 + 3; // une case de marge autour
     const fit = Math.floor(Math.min((box.clientWidth - 2) / cols, (box.clientHeight - 2) / rows));
-    ctx.ui.mapCell = Math.max(6, Math.min(48, fit));
+    ctx.ui.mapCell = Math.max(CELL_MIN, Math.min(CELL_MAX, fit));
     (ctx.ui.mapCenter ||= {})[m.id] = { x: (b.x0 + b.x1 + 1) / 2, y: (b.y0 + b.y1 + 1) / 2 };
     ctx.render();
   },

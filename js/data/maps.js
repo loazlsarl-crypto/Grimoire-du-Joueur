@@ -47,7 +47,7 @@ export const DEFAULT_SCALE = 1; // mètres par case
 
 export function newMap({ name = 'Nouveau plan' } = {}) {
   const t = nowIso();
-  return { id: uid(), name, cells: {}, tokens: [], links: [], notes: '', scale: DEFAULT_SCALE, createdAt: t, updatedAt: t };
+  return { id: uid(), name, cells: {}, rooms: {}, tokens: [], links: [], notes: '', scale: DEFAULT_SCALE, createdAt: t, updatedAt: t };
 }
 
 export function normalizeMap(raw) {
@@ -55,7 +55,7 @@ export function normalizeMap(raw) {
   const out = {
     id: typeof m.id === 'string' && m.id ? m.id : uid(),
     name: typeof m.name === 'string' ? m.name : 'Plan',
-    cells: {}, tokens: [], links: [],
+    cells: {}, rooms: {}, tokens: [], links: [],
     notes: typeof m.notes === 'string' ? m.notes : '',
     scale: typeof m.scale === 'number' && m.scale > 0 && m.scale <= 1000 ? m.scale : DEFAULT_SCALE,
     createdAt: typeof m.createdAt === 'string' ? m.createdAt : nowIso(),
@@ -65,6 +65,10 @@ export function normalizeMap(raw) {
     for (const [k, v] of Object.entries(m.cells)) {
       if (/^-?\d+,-?\d+$/.test(k) && TERRAIN_IDS.includes(v)) { const [x, y] = k.split(',').map(Number); if (inside(out, x, y)) out.cells[x + ',' + y] = v; }
     }
+  }
+  // pièce de chaque case tracée comme salle (les couloirs et le sol peint n'en ont pas)
+  if (m.rooms && typeof m.rooms === 'object') {
+    for (const [k, v] of Object.entries(m.rooms)) if (out.cells[k] && typeof v === 'string' && /^[\w-]{1,40}$/.test(v)) out.rooms[k] = v;
   }
   const int = (v) => Number.isInteger(v) && Math.abs(v) <= MAP_LIMIT;
   for (const l of Array.isArray(m.links) ? m.links : []) {
@@ -116,7 +120,7 @@ export function eraseAt(m, x, y) {
   if (t) { m.tokens.splice(m.tokens.indexOf(t), 1); return 'token'; }
   const l = linkAt(m, x, y);
   if (l) { m.links.splice(m.links.indexOf(l), 1); return 'link'; }
-  if (m.cells[key(x, y)]) { delete m.cells[key(x, y)]; return 'cell'; }
+  if (m.cells[key(x, y)]) { delete m.cells[key(x, y)]; delete m.rooms?.[key(x, y)]; return 'cell'; }
   return null;
 }
 
@@ -156,7 +160,7 @@ export function cloneMap(m, suffix = ' (copie)') {
 // Annulation : pile d'instantanés par plan (état de session, non enregistré).
 export function pushUndo(stacks, m) {
   const st = (stacks[m.id] ||= []);
-  st.push(JSON.stringify({ cells: m.cells, tokens: m.tokens, links: m.links }));
+  st.push(JSON.stringify({ cells: m.cells, rooms: m.rooms || {}, tokens: m.tokens, links: m.links }));
   if (st.length > 60) st.shift();
 }
 // Retire le dernier instantané sans l'appliquer (geste sans effet).
@@ -188,18 +192,51 @@ export function shapeCells(m, shape, x0, y0, x1, y1) {
 }
 
 // Applique une forme : pose du sol, ou efface sol et symboles pour « wipe ». Retourne le nombre de cases modifiées.
+// Une salle (rectangulaire ou ronde) forme une pièce : collée à une autre pièce, un mur les sépare.
+// Les cases déjà prises par une autre pièce lui restent ; un couloir n'a pas de mur avec les pièces.
 export function applyShape(m, shape, x0, y0, x1, y1) {
   if (shape === 'link') return addLink(m, x0, y0, x1, y1) ? 1 : 0;
+  const rooms = (m.rooms ||= {});
+  const room = shape === 'room' || shape === 'round' ? uid() : null;
   let n = 0;
   for (const [x, y] of shapeCells(m, shape, x0, y0, x1, y1)) {
+    const k = key(x, y);
     let l;
     if (shape === 'wipe') while ((l = linkAt(m, x, y))) { m.links.splice(m.links.indexOf(l), 1); n++; }
-    if (shape !== 'wipe') { if (paint(m, x, y, 'floor')) n++; continue; }
+    if (shape !== 'wipe') {
+      const painted = paint(m, x, y, 'floor');
+      if (room && !rooms[k]) { rooms[k] = room; n++; } else if (painted) n++;
+      continue;
+    }
     const t = tokenAt(m, x, y);
     if (t) { m.tokens.splice(m.tokens.indexOf(t), 1); n++; }
-    if (m.cells[key(x, y)]) { delete m.cells[key(x, y)]; n++; }
+    if (m.cells[k]) { delete m.cells[k]; delete rooms[k]; n++; }
   }
   return n;
+}
+
+const SIDES = [['e', 1, 0], ['s', 0, 1], ['w', -1, 0], ['n', 0, -1]];
+const roomOf = (m, x, y) => (m.cells[key(x, y)] && m.rooms?.[key(x, y)]) || null;
+
+// Murs intérieurs : bords entre deux cases de pièces différentes (chaque bord une fois, côté est ou sud).
+export function roomWalls(m) {
+  const out = [];
+  for (const k of Object.keys(m.rooms || {})) {
+    const [x, y] = k.split(',').map(Number); const r = roomOf(m, x, y);
+    if (!r) continue;
+    for (const [side, dx, dy] of SIDES.slice(0, 2)) { const o = roomOf(m, x + dx, y + dy); if (o && o !== r) out.push({ x, y, side }); }
+  }
+  return out;
+}
+
+export const WALL_DOORS = ['door', 'locked', 'secret', 'portcullis'];
+// Côté du mur intérieur sur lequel se place une porte posée contre ce mur (« e », « s », « w », « n »), sinon null.
+export function doorSide(m, t) {
+  if (!WALL_DOORS.includes(t.k)) return null;
+  const r = roomOf(m, t.x, t.y);
+  if (!r) return null;
+  for (const [side, dx, dy] of SIDES) { const o = roomOf(m, t.x + dx, t.y + dy); if (o && o !== r) return side; }
+  return null;
 }
 
 // Dimension d'une forme en cours de tracé : en cases, puis en mètres selon l'échelle du plan.

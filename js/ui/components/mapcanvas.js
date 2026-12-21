@@ -1,5 +1,5 @@
 // Dessin d'un plan de donjon sur un canvas (écran Plans, export PNG, impression).
-import { cellAt, noteNumbers, portalLetters, mapView, TERRAINS } from '../../data/maps.js';
+import { cellAt, noteNumbers, portalLetters, mapView, roomWalls, doorSide, TERRAINS } from '../../data/maps.js';
 
 const INK = '#1d2329', ROCK = '#39424b', FLOOR = '#f6f0e2', GRID = '#cfc5b0', GOLD = '#b8862e', RED = '#a3382e', WOOD = '#a9793f';
 const COLOR = Object.fromEntries(TERRAINS.map((t) => [t.id, t.color]));
@@ -10,7 +10,7 @@ function text(g, str, cx, cy, size, color = INK, font = 'system-ui, sans-serif')
   g.fillText(str, cx, cy + size * 0.06);
 }
 
-function drawSymbol(g, k, cx, cy, s, num, m, x, y) {
+function drawSymbol(g, k, cx, cy, s, num, m, x, y, wallAcross = null) {
   g.save();
   g.lineWidth = Math.max(1.5, s / 12); g.strokeStyle = INK; g.fillStyle = INK; g.lineCap = 'round'; g.lineJoin = 'round';
   const r = s * 0.32;
@@ -19,7 +19,7 @@ function drawSymbol(g, k, cx, cy, s, num, m, x, y) {
   const line = (...p) => { g.beginPath(); for (let i = 0; i < p.length; i += 4) { g.moveTo(cx + p[i] * s, cy + p[i + 1] * s); g.lineTo(cx + p[i + 2] * s, cy + p[i + 3] * s); } g.stroke(); };
   if (IN_WALL.includes(k)) {
     // dans un mur horizontal (passage nord-sud) si la roche est à gauche et à droite
-    const across = m ? !cellAt(m, x - 1, y) && !cellAt(m, x + 1, y) && !(!cellAt(m, x, y - 1) && !cellAt(m, x, y + 1)) : false;
+    const across = wallAcross ?? (m ? !cellAt(m, x - 1, y) && !cellAt(m, x + 1, y) && !(!cellAt(m, x, y - 1) && !cellAt(m, x, y + 1)) : false);
     if (across) { g.translate(cx, cy); g.rotate(Math.PI / 2); g.translate(-cx, -cy); }
     if (k === 'door') box(s * 0.3, s * 0.7, '#fff');
     else if (k === 'locked') { box(s * 0.3, s * 0.7, '#fff'); circle(s * 0.07, INK, false); }
@@ -140,9 +140,21 @@ export function drawMap(canvas, m, cell, { view = mapView(m, { minCols: 8, minRo
     if (!cellAt(m, x + 1, y)) { g.moveTo(px + cell, py); g.lineTo(px + cell, py + cell); }
   }
   g.stroke();
+  // murs entre deux pièces collées l'une à l'autre
+  g.beginPath();
+  for (const w of roomWalls(m)) {
+    const px = w.x * cell, py = w.y * cell;
+    if (w.side === 'e') { g.moveTo(px + cell, py); g.lineTo(px + cell, py + cell); } else { g.moveTo(px, py + cell); g.lineTo(px + cell, py + cell); }
+  }
+  g.stroke();
   for (const l of m.links) drawLink(g, (l.x0 + 0.5) * cell, (l.y0 + 0.5) * cell, (l.x1 + 0.5) * cell, (l.y1 + 0.5) * cell, cell * 0.3);
   const nums = noteNumbers(m), letters = portalLetters(m);
-  for (const t of m.tokens) drawSymbol(g, t.k, t.x * cell + cell / 2, t.y * cell + cell / 2, cell, nums.get(t.id) ?? letters.get(t.id), m, t.x, t.y);
+  for (const t of m.tokens) {
+    // porte contre un mur entre deux pièces : dessinée dans ce mur, elle relie les deux pièces
+    const side = doorSide(m, t);
+    const off = { e: [0.5, 0], w: [-0.5, 0], s: [0, 0.5], n: [0, -0.5] }[side] || [0, 0];
+    drawSymbol(g, t.k, (t.x + 0.5 + off[0]) * cell, (t.y + 0.5 + off[1]) * cell, cell, nums.get(t.id) ?? letters.get(t.id), m, t.x, t.y, side ? side === 'n' || side === 's' : null);
+  }
   g.setTransform(scale, 0, 0, scale, 0, 0);
   if (preview) drawPreview(g, { ...preview, cells: preview.cells.map(([x, y]) => [x - view.x, y - view.y]) }, cell, W, H);
 }
@@ -151,4 +163,6 @@ export function drawMap(canvas, m, cell, { view = mapView(m, { minCols: 8, minRo
 export const currentMap = ({ db, ui }) => db.maps.find((m) => m.id === ui.mapId) || db.maps[0] || null;
 // Par défaut « Déplacer » : rien ne se dessine tant qu'un outil n'a pas été choisi.
 export const currentTool = ({ ui }) => ui.mapTool || 'pan';
+// taille d'une case à l'écran, en pixels (zoom)
+export const CELL_MIN = 6, CELL_MAX = 48;
 export const cellSize = ({ ui }) => ui.mapCell || (window.innerWidth < 760 ? 26 : 24);
