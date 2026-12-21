@@ -7,6 +7,10 @@
   "scripts": {
     "start": "python3 -m http.server 8080",
     "test": "node --test tests/unit.test.mjs",
-    "test:acceptance": "node tests/acceptance.cjs"
+    "test:acceptance": "node tests/acceptance.cjs",
+    "build:html": "node tools/build-html.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12"
   }
 }

@@ -1,0 +1,25 @@
+// Construit dist/grimoire-du-joueur.html : toute l'application dans un seul fichier,
+// à ouvrir directement dans un navigateur (sans serveur, sans installation).
+import { build } from 'esbuild';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+
+const root = new URL('../', import.meta.url);
+const read = (p) => readFileSync(new URL(p, root), 'utf8');
+const js = (await build({ entryPoints: [new URL('js/app.js', root).pathname], bundle: true, format: 'iife', minify: true, write: false, target: 'es2020', charset: 'utf8' })).outputFiles[0].text;
+const css = read('styles.css');
+const svg = 'data:image/svg+xml;base64,' + Buffer.from(read('icons/icon.svg')).toString('base64');
+let html = read('index.html')
+  .replace(/<link rel="manifest"[^>]*>\n/, '')
+  .replace(/<link rel="apple-touch-icon"[^>]*>\n/, '')
+  .replace(/<meta name="claude:search"[^>]*>\n/, '')
+  .replace(/icons\/icon\.svg/g, svg);
+const parts = html.split('<link rel="stylesheet" href="styles.css">');
+if (parts.length !== 2) throw new Error('feuille de style introuvable dans index.html');
+html = parts.join(`<style>\n${css}\n</style>`);
+const tag = '<script type="module" src="js/app.js"></script>';
+if (!html.includes(tag)) throw new Error('script principal introuvable dans index.html');
+html = html.replace(tag, () => '');
+html = html.replace('</body>', () => `<script>\n${js.replace(/<\/script/gi, '<\\/script')}</script>\n</body>`);
+mkdirSync(new URL('dist/', root), { recursive: true });
+writeFileSync(new URL('dist/grimoire-du-joueur.html', root), html);
+console.log('dist/grimoire-du-joueur.html', Math.round(html.length / 1024), 'Ko');

@@ -170,3 +170,8 @@ conservés, injection HTML neutralisée, hors ligne après chargement, absence d
 - Pas de moteur de combat : l’application assiste la partie sur table.
 - Dans un aperçu intégré (cadre sandbox), l’impression, le service worker et parfois le stockage
   peuvent être bloqués : utilisez la version autonome servie en HTTP(S).
+
+## Version « un seul fichier HTML »
+
+`npm install` puis `npm run build:html` produit `dist/grimoire-du-joueur.html` : toute l'application dans un fichier, à ouvrir directement dans un navigateur (double-clic), sans serveur.
+Les données restent dans le navigateur qui a ouvert le fichier ; le fonctionnement hors ligne est naturel, mais l'installation comme application (PWA) n'est possible que sur un site en https.
