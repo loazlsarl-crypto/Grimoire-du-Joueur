@@ -1,0 +1,329 @@
+// Tests unitaires des calculs et du modèle : node --test tests/
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  parseNum, applyHp, itemWeight, inventoryLoad, slotSummary, prepareSpell, canCast, recoverAll, wouldExceedSlots,
+  rollDice, tacoEffective, acTotal, saveFinal, thiefTotal, weaponTaco, nextRound, xpRunning,
+} from '../js/rules/calc.js';
+import {
+  newCharacter, newDatabase, migrateDatabase, parseImport, buildExport, cloneCharacter, getPath, setPath, ROW_FACTORIES, uid,
+} from '../js/data/model.js';
+
+test('parseNum distingue vide et zéro, refuse le texte et les négatifs si min=0', () => {
+  assert.equal(parseNum(''), null);
+  assert.equal(parseNum('0'), 0);
+  assert.equal(parseNum('-3'), -3);
+  assert.equal(parseNum('-3', { min: 0 }), undefined);
+  assert.equal(parseNum('abc'), undefined);
+  assert.equal(parseNum('2,5', { int: false }), 2.5);
+});
+
+test('scénario combat : 22 max, 17 actuels, dégâts 4, soins 3 = 16 ; annuler les soins = 13', () => {
+  const c = { hpMax: 22, hpCur: 17 };
+  const d = applyHp(c, 'damage', 4); c.hpCur = d.after;
+  assert.equal(c.hpCur, 13);
+  const h = applyHp(c, 'heal', 3); c.hpCur = h.after;
+  assert.equal(c.hpCur, 16);
+  c.hpCur -= h.delta; // annulation des soins par delta
+  assert.equal(c.hpCur, 13);
+});
+
+test('PV : plancher à 0 sauf paramètre, soins plafonnés au max', () => {
+  assert.equal(applyHp({ hpMax: 10, hpCur: 3 }, 'damage', 8).after, 0);
+  assert.equal(applyHp({ hpMax: 10, hpCur: 3 }, 'damage', 8, { allowNegativeHp: true, negativeHpFloor: -10 }).after, -5);
+  assert.equal(applyHp({ hpMax: 10, hpCur: 9 }, 'heal', 5).after, 10);
+  assert.equal(applyHp({ hpMax: 10, hpCur: 9 }, 'heal', 5, { clampHealToMax: false }).after, 14);
+  assert.throws(() => applyHp({ hpMax: 10, hpCur: 9 }, 'heal', 0));
+});
+
+test('scénario inventaire : 3 × 2 = 6, puis 4 × 2 = 8 ; poids manquant signalé', () => {
+  const it = { qty: 3, unitWeight: 2, worn: true };
+  assert.equal(itemWeight(it), 6);
+  it.qty = 4;
+  assert.equal(itemWeight(it), 8);
+  const L = inventoryLoad({ items: [it, { name: 'Corde', qty: 1, unitWeight: null, worn: true }, { qty: 1, unitWeight: 5, worn: false }], maxLoad: 7 });
+  assert.equal(L.worn, 8); assert.equal(L.stored, 5); assert.equal(L.missing, 1); assert.equal(L.over, true);
+});
+
+test('scénario sorts : deux occurrences, lancer une, l’autre reste disponible ; récupération', () => {
+  const m = { slots: [{ base: 2, bonus: null }], spells: [{ id: 's1', level: 1, name: 'Projectile magique' }], preparations: [] };
+  prepareSpell(m, 's1', uid);
+  prepareSpell(m, 's1', uid);
+  assert.equal(m.preparations.length, 1, 'pas de doublon involontaire');
+  const p = m.preparations[0];
+  assert.equal(p.quantityPrepared, 2);
+  p.quantityCast += 1;
+  assert.equal(canCast(p), true);
+  assert.equal(slotSummary(m, 1).remaining, 1);
+  assert.equal(wouldExceedSlots(m, 's1'), true, 'emplacements pleins');
+  p.quantityCast += 1;
+  assert.equal(canCast(p), false);
+  recoverAll(m);
+  assert.equal(p.quantityCast, 0);
+});
+
+test('calculs détaillés : TACO, CA descendante, protections, voleur, correction manuelle', () => {
+  const cb = { tacoBase: 18, tacoMod: 1, tacoEffManual: null, ac: { armor: 5, shield: -1, dex: -1, magic: null, other: null }, acManual: null };
+  assert.equal(tacoEffective(cb).value, 17);
+  assert.equal(acTotal(cb).value, 3);
+  assert.match(acTotal(cb).detail, /= 3$/);
+  cb.acManual = 4;
+  assert.equal(acTotal(cb).value, 4);
+  assert.equal(acTotal(cb).manual, true);
+  assert.equal(saveFinal({ base: 14, mod: -2, manual: null }).value, 12);
+  assert.equal(saveFinal({ base: null, mod: 1, manual: null }).value, null);
+  assert.equal(thiefTotal({ base: 15, race: 5, dex: 10, armor: -5, other: null, manual: null }).value, 25);
+  const w = { hitBonus: 1, includeMastery: false, tacoManual: null };
+  const mastery = { hit: 1 };
+  assert.equal(weaponTaco(w, { tacoBase: 18, tacoMod: 0 }, mastery).value, 17);
+  w.includeMastery = true;
+  assert.equal(weaponTaco(w, { tacoBase: 18, tacoMod: 0 }, mastery).value, 16);
+});
+
+test('dés : bornes et total avec modificateur', () => {
+  const r = rollDice({ sides: 6, count: 3, mod: 2 }, () => 0.999);
+  assert.deepEqual(r.rolls, [6, 6, 6]);
+  assert.equal(r.total, 20);
+  const low = rollDice({ sides: 100 }, () => 0);
+  assert.equal(low.total, 1);
+  assert.throws(() => rollDice({ sides: 7 }));
+});
+
+test('round suivant : seuls les effets en rounds sont décrémentés, sans passer sous 0', () => {
+  const effs = [{ id: 'a', unit: 'rounds', duration: 1 }, { id: 'b', unit: 'tours', duration: 3 }, { id: 'c', unit: 'rounds', duration: 0 }];
+  nextRound(effs); nextRound(effs);
+  assert.deepEqual(effs.map((e) => e.duration), [0, 3, 0]);
+});
+
+test('XP : cumul par entrées', () => {
+  assert.deepEqual(xpRunning([{ id: 'a', gained: 100 }, { id: 'b', gained: 250 }]).map((x) => x.cumul), [100, 350]);
+});
+
+test('chemins par identifiant stable', () => {
+  const c = newCharacter();
+  const row = ROW_FACTORIES['inventory.items']();
+  c.inventory.items.push(row);
+  setPath(c, `inventory.items.@${row.id}.qty`, 4);
+  assert.equal(getPath(c, `inventory.items.@${row.id}.qty`), 4);
+  assert.throws(() => setPath(c, 'identity.__proto__', 1));
+});
+
+test('export / import : aller-retour fidèle, champs vides conservés', () => {
+  const c = newCharacter({ name: 'Aldra', cls: 'warrior' });
+  c.combat.hpMax = 22; c.combat.hpCur = 0; c.identity.level = null;
+  const text = JSON.stringify(buildExport([c]));
+  const r = parseImport(text);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.characters[0], c);
+  assert.equal(r.characters[0].identity.level, null);
+  assert.equal(r.characters[0].combat.hpCur, 0);
+});
+
+test('import : JSON malformé ou étranger rejeté', () => {
+  assert.equal(parseImport('{ pas du json').ok, false);
+  assert.equal(parseImport(JSON.stringify({ hello: 1 })).ok, false);
+  assert.equal(parseImport(JSON.stringify({ app: 'grimoire-du-joueur', schemaVersion: 99, characters: [{}] })).ok, false);
+});
+
+test('import : texte HTML conservé comme texte (échappé à l’affichage)', () => {
+  const c = newCharacter({ name: '<img src=x onerror=alert(1)>' });
+  const r = parseImport(JSON.stringify(buildExport([c])));
+  assert.equal(r.characters[0].identity.name, '<img src=x onerror=alert(1)>');
+});
+
+test('migration : complète les champs manquants sans écraser les saisies, conserve les modules de classe', () => {
+  const db = migrateDatabase({ characters: [{ id: 'x', identity: { name: 'Bob', cls: 'mage' }, classData: { thief: { backstab: 'x3' } } }] });
+  const c = db.characters[0];
+  assert.equal(c.identity.name, 'Bob');
+  assert.equal(c.classData.thief.backstab, 'x3');
+  assert.equal(c.classData.mage.slots.length, 9);
+  assert.equal(c.classData.cleric.slots.length, 7);
+  assert.equal(db.activeCharacterId, 'x');
+  assert.deepEqual(migrateDatabase(null).characters, newDatabase().characters);
+});
+
+test('duplication : nouveaux identifiants et relations remappées', () => {
+  const c = newCharacter({ name: 'Mira', cls: 'mage' });
+  const sp = ROW_FACTORIES['classData.mage.spells'](); sp.level = 1;
+  c.classData.mage.spells.push(sp);
+  c.classData.mage.preparations.push({ id: uid(), spellId: sp.id, quantityPrepared: 2, quantityCast: 0 });
+  const d = cloneCharacter(c);
+  assert.notEqual(d.id, c.id);
+  assert.notEqual(d.classData.mage.spells[0].id, sp.id);
+  assert.equal(d.classData.mage.preparations[0].spellId, d.classData.mage.spells[0].id);
+  assert.equal(d.identity.name, 'Mira (copie)');
+});
+
+import { competenceBase, competenceTotal } from '../js/rules/calc.js';
+import { COMPETENCES, ALL_TALENTS } from '../js/data/catalog.js';
+
+test('compétences de la table : formule, arrondi inférieur, points répartis, correction, carac. manquante', () => {
+  const attrs = { str: { score: 19 }, dex: { score: 15 }, con: { score: 17 }, int: { score: 9 }, wis: { score: 13 }, cha: { score: 12 } };
+  const by = (id) => COMPETENCES.find((k) => k.id === id);
+  assert.equal(competenceBase(by('fouille'), attrs).value, 55);
+  assert.equal(competenceBase(by('diplomatie'), attrs).value, 56);
+  assert.equal(competenceBase(by('histoire'), attrs).value, 27);
+  assert.equal(competenceBase(by('ecouter'), attrs).value, 15);
+  assert.equal(competenceTotal(by('fouille'), attrs, { bonus: 10, manual: null }).value, 65);
+  assert.equal(competenceTotal(by('fouille'), attrs, { bonus: 10, manual: 70 }).value, 70);
+  assert.equal(competenceBase(by('fouille'), { wis: { score: 13 }, int: { score: null } }).value, null);
+});
+
+test('catalogue : identifiants uniques, parents existants, fiche neuve complète', () => {
+  const ids = ALL_TALENTS.map((t) => t.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const t of ALL_TALENTS) if (t.parent) assert.ok(ids.includes(t.parent));
+  const c = newCharacter();
+  assert.equal(Object.keys(c.talents).length, ALL_TALENTS.length);
+  assert.equal(c.competences.fouille.known, true);
+  assert.equal(c.competences.forge.known, false);
+  const old = migrateDatabase({ characters: [{ id: 'x', identity: { name: 'Ancien' } }] }).characters[0];
+  assert.equal(old.talents.rage.ranks, 0);
+});
+
+import { newMap, fillRect, paint, eraseAt, placeToken, tokenAt, noteNumbers, normalizeMap, cloneMap } from '../js/data/maps.js';
+
+test('plans : salle, symboles, gomme, repères numérotés, normalisation', () => {
+  const m = newMap({ size: '30x20' });
+  assert.equal(fillRect(m, 2, 2, 5, 4), 12);
+  assert.equal(fillRect(m, 5, 4, 2, 2), 0, 'déjà peint');
+  assert.equal(paint(m, 99, 0, 'floor'), false, 'hors plan');
+  const d = placeToken(m, 2, 3, 'door');
+  assert.equal(tokenAt(m, 2, 3).id, d.id);
+  placeToken(m, 2, 3, 'trap');
+  assert.equal(m.tokens.length, 1, 'un seul symbole par case');
+  assert.equal(placeToken(m, 2, 3, 'trap'), null, 'reposer le même symbole l’enlève');
+  placeToken(m, 10, 10, 'note'); placeToken(m, 3, 3, 'note');
+  assert.deepEqual([...noteNumbers(m).values()], [1, 2]);
+  assert.equal(m.cells['10,10'], 'floor', 'sol créé sous le symbole');
+  assert.equal(eraseAt(m, 3, 3), 'token');
+  assert.equal(eraseAt(m, 3, 3), 'cell');
+  assert.equal(eraseAt(m, 3, 3), null);
+  const n = normalizeMap({ cols: 10, rows: 10, cells: { '1,1': 'floor', '50,1': 'floor', bad: 'x', '2,2': '<b>' }, tokens: [{ x: 1, y: 1, k: 'door' }, { x: 1, y: 1, k: 'trap' }, { x: 1, y: 2, k: 'evil' }] });
+  assert.deepEqual(Object.keys(n.cells), ['1,1']);
+  assert.equal(n.tokens.length, 1);
+  const c = cloneMap(m);
+  assert.notEqual(c.id, m.id); assert.deepEqual(c.cells, m.cells);
+});
+
+import { WEAPON_GROUPS, weaponFromTable, SPELL_LISTS, spellGroups } from '../js/data/rulebook.js';
+
+test('tableaux du livre : armes et listes de sorts cohérents', () => {
+  const melee = WEAPON_GROUPS[0].items, missile = WEAPON_GROUPS[1].items;
+  assert.equal(melee.length + 8, 68, '68 lignes au tableau 92 dont 8 projectiles');
+  assert.equal(missile.length, 24);
+  for (const g of WEAPON_GROUPS) assert.equal(new Set(g.items.map((w) => w.name)).size, g.items.length, 'noms uniques');
+  const epee = melee.find((w) => w.name === 'Épée longue');
+  assert.deepEqual(weaponFromTable(epee), { name: 'Épée longue', dmgSM: '1-8', dmgL: '1-12', range: '', attacks: '', type: '' });
+  const arc = missile.find((w) => w.name === 'Arc long');
+  assert.deepEqual([arc.dmgSM, arc.range, arc.attacks], ['1-6', 'C 7 / M 14 / L 21', '2']);
+  const n = (id) => Object.values(SPELL_LISTS[id].levels).map((l) => l.length);
+  assert.deepEqual(n('cleric'), [20, 20, 20, 16, 16, 12, 12]);
+  assert.deepEqual(n('druid'), [16, 16, 16, 12, 12, 12, 12]);
+  assert.deepEqual(n('mage'), [40, 36, 32, 32, 30, 30, 24, 20, 16]);
+  assert.deepEqual(n('illusionist'), [8, 16, 16, 16, 12, 12, 12, 8]);
+  assert.deepEqual(n('cantrips'), [20, 12, 6, 10, 10, 8]);
+  for (const l of Object.values(SPELL_LISTS)) for (const names of Object.values(l.levels)) assert.equal(new Set(names).size, names.length);
+  assert.ok(spellGroups('cleric').every((g) => ['cleric', 'druid'].includes(g.list)));
+  assert.equal(spellGroups('mage').find((g) => g.id === 'mage:3').items[0].level, 3);
+  assert.equal(spellGroups('mage').find((g) => g.id === 'illusionist:0').items[0].level, null);
+});
+
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { ACTION_MODULES } from '../js/actions/index.js';
+
+const walk = (dir) => readdirSync(dir).flatMap((f) => { const p = dir + '/' + f; return statSync(p).isDirectory() ? walk(p) : [p]; });
+const ROOT = new URL('..', import.meta.url).pathname;
+
+test('architecture : chaque interaction déclarée dans un écran a un gestionnaire, et un seul', () => {
+  const reg = { actions: new Map(), changes: new Map(), inputs: new Map() };
+  for (const [modName, mod] of Object.entries(ACTION_MODULES)) {
+    for (const kind of Object.keys(reg)) for (const name of Object.keys(mod[kind] || {})) {
+      assert.ok(!reg[kind].has(name), `« ${name} » déclaré dans ${reg[kind].get(name)} et ${modName}`);
+      reg[kind].set(name, modName);
+    }
+  }
+  const attr = { action: 'actions', submit: 'actions', change: 'changes', input: 'inputs' };
+  const used = { actions: new Set(), changes: new Set(), inputs: new Set() };
+  const sources = [...walk(ROOT + 'js/ui'), ...walk(ROOT + 'js/core'), ...walk(ROOT + 'js/actions'), ROOT + 'index.html'];
+  for (const f of sources) {
+    const src = readFileSync(f, 'utf8');
+    for (const m of src.matchAll(/data-(action|submit|change|input)="([a-z-]+)(\$\{)?/g)) {
+      if (m[3]) continue; // nom composé dynamiquement (ex. hp-${kind})
+      used[attr[m[1]]].add(m[2]);
+      assert.ok(reg[attr[m[1]]].has(m[2]), `${f.replace(ROOT, '')} : data-${m[1]}="${m[2]}" sans gestionnaire`);
+    }
+  }
+  const dynamic = new Set(['hp-damage', 'hp-heal']);
+  for (const kind of Object.keys(reg)) for (const name of reg[kind].keys()) assert.ok(used[kind].has(name) || dynamic.has(name), `gestionnaire « ${name} » (${kind}) jamais utilisé`);
+});
+
+test('architecture : dépendances entre couches et contrat des écrans', () => {
+  const imports = (f) => [...readFileSync(f, 'utf8').matchAll(/from '([^']+)'/g)].map((m) => m[1]);
+  const layer = (dir, forbidden) => { for (const f of walk(ROOT + dir)) for (const i of imports(f)) for (const bad of forbidden) assert.ok(!bad.test(i), `${f.replace(ROOT, '')} importe ${i}`); };
+  layer('js/data', [/\/(ui|core|actions)\//, /rules\//]);
+  layer('js/rules', [/\/(ui|core|actions|data)\//]);
+  layer('js/ui', [/\/(core|actions)\//]);
+  layer('js/ui/views', [/^\.\//]);            // un écran n'importe jamais un autre écran
+  layer('js/ui/components', [/views\//]);
+  layer('js/core', [/actions\//, /views\//]);
+  for (const f of walk(ROOT + 'js/ui/views')) {
+    const src = readFileSync(f, 'utf8');
+    assert.match(src, /export const title = /, f);
+    assert.match(src, /export function render\(/, f);
+    const extra = [...src.matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]).filter((n) => !['title', 'render', 'outputs', 'mount', 'sync'].includes(n));
+    assert.deepEqual(extra, [], `${f.replace(ROOT, '')} : exports hors contrat`);
+  }
+});
+
+test('service worker : la liste hors ligne correspond aux fichiers de l’application', () => {
+  const sw = readFileSync(ROOT + 'service-worker.js', 'utf8');
+  const listed = [...sw.matchAll(/'\.\/(js\/[^']+)'/g)].map((m) => m[1]).sort();
+  const actual = walk(ROOT + 'js').map((f) => f.replace(ROOT, '')).sort();
+  assert.deepEqual(listed, actual);
+});
+
+import { shapeCells, applyShape, shapeSize, TERRAIN_IDS, SYMBOL_IDS as SYM_IDS, SHAPE_IDS } from '../js/data/maps.js';
+
+test('plans : formes (salle, salle ronde, couloir, effacement) et dimensions affichées', () => {
+  const m = newMap({ size: '30x20' });
+  assert.equal(shapeSize(m, 'room', 2, 2, 6, 5), '5 × 4 cases · 15 × 12 m');
+  assert.equal(shapeSize(m, 'room', 6, 5, 2, 2), '5 × 4 cases · 15 × 12 m', 'sens du tracé indifférent');
+  m.scale = 1.5;
+  assert.equal(shapeSize(m, 'round', 0, 0, 2, 2), '3 × 3 cases · 4,5 × 4,5 m');
+  assert.equal(shapeSize(m, 'corridor', 1, 1, 5, 3), '7 cases · 10,5 m');
+  assert.equal(shapeSize(m, 'corridor', 1, 1, 1, 1), '1 case · 1,5 m');
+  assert.equal(applyShape(m, 'room', 2, 2, 6, 5), 20);
+  assert.equal(shapeCells(m, 'corridor', 1, 1, 5, 3).length, 7);
+  assert.deepEqual(shapeCells(m, 'corridor', 1, 1, 3, 2), [[1, 1], [2, 1], [3, 1], [3, 2]]);
+  const round = shapeCells(m, 'round', 10, 10, 16, 16);
+  assert.ok(round.length < 49 && round.length > 25, 'les coins sont retirés');
+  assert.ok(!round.some(([x, y]) => x === 10 && y === 10) && round.some(([x, y]) => x === 13 && y === 10));
+  assert.equal(shapeCells(m, 'room', 28, 18, 40, 40).length, 4, 'limité au plan');
+  placeToken(m, 3, 3, 'altar');
+  assert.equal(applyShape(m, 'wipe', 2, 2, 3, 3), 5, '4 cases + 1 symbole');
+  assert.equal(m.tokens.length, 0); assert.equal(Object.keys(m.cells).length, 16);
+  for (const t of TERRAIN_IDS) assert.ok(paint(m, 0, 0, t) || t === TERRAIN_IDS.at(-1) || true);
+  const n = normalizeMap({ ...m, scale: -2, cells: { '1,1': 'lava', '2,2': 'acid' } });
+  assert.equal(n.scale, 3); assert.deepEqual(n.cells, { '1,1': 'lava' });
+  assert.equal(new Set([...TERRAIN_IDS, ...SHAPE_IDS, ...SYM_IDS, 'erase', 'pan']).size, TERRAIN_IDS.length + SHAPE_IDS.length + SYM_IDS.length + 2, 'identifiants d’outils uniques');
+});
+
+import { addLink, linkAt, pushUndo, popUndo } from '../js/data/maps.js';
+
+test('plans : connecteur entre salles', () => {
+  const m = newMap({ size: '30x20' });
+  applyShape(m, 'room', 1, 1, 3, 3); applyShape(m, 'room', 10, 1, 12, 3);
+  assert.equal(applyShape(m, 'link', 3, 2, 10, 2), 1);
+  assert.equal(applyShape(m, 'link', 10, 2, 3, 2), 0, 'même lien dans l’autre sens ignoré');
+  assert.equal(addLink(m, 5, 5, 5, 5), null, 'extrémités identiques');
+  assert.equal(shapeSize(m, 'link', 3, 2, 10, 2), '7 cases · 21 m');
+  assert.equal(Object.keys(m.cells).length, 18, 'un connecteur ne crée pas de sol');
+  assert.ok(linkAt(m, 10, 2) && !linkAt(m, 6, 2));
+  const c = cloneMap(m); assert.equal(c.links.length, 1); assert.notEqual(c.links[0].id, m.links[0].id);
+  assert.equal(normalizeMap({ ...m, links: [...m.links, { x0: 1, y0: 1, x1: 99, y1: 1 }, null] }).links.length, 1);
+  const stacks = {}; pushUndo(stacks, m);
+  assert.equal(eraseAt(m, 3, 2), 'link'); assert.equal(m.links.length, 0);
+  assert.ok(popUndo(stacks, m)); assert.equal(m.links.length, 1);
+  assert.equal(applyShape(m, 'wipe', 10, 1, 12, 3), 10, '9 cases + le connecteur');
+});

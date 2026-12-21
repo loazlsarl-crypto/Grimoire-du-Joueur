@@ -1,0 +1,505 @@
+// Scénarios d'acceptation du cahier des charges, exécutés dans Chromium (Playwright).
+// Usage : node tests/acceptance.cjs   (lance son propre serveur statique sur localhost)
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const { chromium } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
+
+function serve() {
+  const srv = http.createServer((req, res) => {
+    let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    if (p.endsWith('/')) p += 'index.html';
+    const f = path.join(ROOT, p);
+    if (!f.startsWith(ROOT) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': TYPES[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
+    fs.createReadStream(f).pipe(res);
+  });
+  return new Promise((r) => srv.listen(0, '127.0.0.1', () => r(srv)));
+}
+
+let failures = 0, passes = 0;
+async function check(name, fn) {
+  try { await fn(); passes++; console.log('  ✓ ' + name); }
+  catch (e) { failures++; console.log('  ✗ ' + name + '\n      ' + (e.stack || e).toString().split('\n').slice(0, 3).join('\n      ')); }
+}
+function eq(a, b, msg) { if (a !== b) { const s = (x) => { const t = JSON.stringify(x); return t && t.length > 300 ? diff(a, b) : t; }; throw new Error(`${msg || ''} attendu ${s(b)}, obtenu ${s(a)}`); } }
+function diff(a, b) { a = String(a); b = String(b); let i = 0; while (a[i] === b[i]) i++; return `…[diff à ${i}] ${a.slice(i - 60, i + 60)} || ${b.slice(i - 60, i + 60)}`; }
+function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
+
+(async () => {
+  const srv = await serve();
+  const BASE = `http://localhost:${srv.address().port}/`;
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage(); globalThis.__page = page;
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('dialog', (d) => { errors.push('Boîte native inattendue : ' + d.message()); d.dismiss(); });
+
+  const go = async (route) => { await page.evaluate((r) => { location.hash = r; }, route); await page.waitForTimeout(120); };
+  const flush = () => page.evaluate(() => window.__grimoire.flush());
+  const db = () => page.evaluate(() => JSON.parse(JSON.stringify(window.__grimoire.db)));
+  const confirmModal = async (label) => { await page.locator('.modal .btn', { hasText: label }).click(); await page.waitForTimeout(80); };
+  const fillNum = async (sel, v) => { await page.fill(sel, String(v)); };
+  const out = (key) => page.locator(`[data-out="${key}"]`).first().textContent();
+
+  await page.goto(BASE);
+  await page.waitForFunction(() => window.__grimoire?.db);
+
+  console.log('Création');
+  await check('démarre avec une fiche vierge', async () => {
+    const d = await db();
+    eq(d.characters.length, 1); eq(d.characters[0].identity.name, '');
+    ok(page.url().endsWith('#fiche'), 'route #fiche');
+  });
+  const classes = [['Aldra', 'warrior'], ['Sill', 'thief'], ['Mira', 'mage'], ['Frère Odo', 'cleric']];
+  await check('crée les quatre classes et renseigne des champs', async () => {
+    await page.fill('#f-identity_name', classes[0][0]);
+    await page.fill('#f-identity_campaign', 'Les Marches');
+    await fillNum('#f-identity_level', 3);
+    for (const [name, cls] of classes.slice(1)) {
+      await go('accueil');
+      await page.click('[data-action="new-char"]');
+      await page.fill('#nc-name', name);
+      await page.selectOption('#nc-cls', cls);
+      await page.fill('#nc-camp', 'Les Marches');
+      await confirmModal('Créer');
+      await page.fill('#f-identity_race', 'Humain');
+      await page.fill('#f-attributes_int_score', '16');
+    }
+    const d = await db();
+    eq(d.characters.length, 4);
+    eq(d.characters.map((c) => c.identity.cls).sort().join(), 'cleric,mage,thief,warrior');
+  });
+  await check('changement de personnage et rechargement : tout reste intact', async () => {
+    const before = (await db()).characters;
+    await page.selectOption('#char-switch', before[0].id);
+    await flush();
+    await page.reload(); await page.waitForFunction(() => window.__grimoire?.db);
+    const after = (await db()).characters;
+    eq(JSON.stringify(after), JSON.stringify(before));
+    eq((await db()).activeCharacterId, before[0].id);
+    eq(await page.inputValue('#char-switch'), before[0].id);
+  });
+  await check('changement de classe confirmé conserve le module masqué', async () => {
+    await go('classe');
+    await page.fill('#f-classData_warrior_favorite', 'Parade croisée');
+    await go('fiche');
+    await page.selectOption('#f-identity_cls', 'thief');
+    await confirmModal('Annuler');
+    eq((await db()).characters[0].identity.cls, 'warrior', 'annulation');
+    await page.selectOption('#f-identity_cls', 'thief');
+    await confirmModal('Changer de classe');
+    await page.selectOption('#f-identity_cls', 'warrior');
+    await confirmModal('Changer de classe');
+    eq((await db()).characters[0].classData.warrior.favorite, 'Parade croisée');
+  });
+
+  console.log('Combat');
+  await check('PV 22/17, dégâts 4 puis soins 3 = 16 ; annuler les soins = 13', async () => {
+    await go('combat');
+    await fillNum('#f-combat_hpMax', 22);
+    await fillNum('#f-combat_hpCur', 17);
+    await go('partie');
+    await page.fill('#hp-amount', '4'); await page.click('.hp-card [data-action="hp-damage"][data-from]');
+    await page.fill('#hp-amount', '3'); await page.click('.hp-card [data-action="hp-heal"][data-from]');
+    eq((await out('hp')).trim(), '16 / 22');
+    await page.click('.hp-card [data-action="undo-last"]');
+    eq((await out('hp')).trim(), '13 / 22');
+    await go('combat');
+    eq(await page.inputValue('#f-combat_hpCur'), '13', 'fiche Combat actualisée');
+  });
+  await check('aucune suppression automatique à 0 PV ; PV négatifs refusés par défaut', async () => {
+    await go('partie');
+    await page.fill('#hp-amount', '50'); await page.click('.hp-card [data-action="hp-damage"][data-from]');
+    eq((await out('hp')).trim(), '0 / 22');
+    eq((await db()).characters.length, 4);
+    await page.click('.hp-card [data-action="undo-last"]');
+    eq((await out('hp')).trim(), '13 / 22');
+  });
+  await check('dés : D20 et 3d6+2 affichent chaque résultat et le total', async () => {
+    await page.fill('#dice-count', '3'); await page.fill('#dice-mod', '2');
+    await page.click('[data-action="roll"][data-sides="6"]');
+    const dies = await page.locator('#roll-result .dies b').allTextContents();
+    eq(dies.length, 3);
+    const total = Number((await page.locator('#roll-result .tot').textContent()).replace(/[^0-9-]/g, ''));
+    eq(total, dies.reduce((a, b) => a + Number(b), 0) + 2);
+  });
+
+  console.log('Inventaire');
+  await check('3 objets de poids 2 = 6 ; quantité 4 = 8', async () => {
+    await go('sac');
+    await page.click('[data-action="row-add"][data-list="inventory.items"]');
+    const id = (await db()).characters[0].inventory.items[0].id;
+    const base = `#f-inventory_items__${id.replace(/[^A-Za-z0-9_-]/g, '_')}_`;
+    await page.fill(base + 'name', 'Flasques d’huile');
+    await page.fill(base + 'qty', '3');
+    await page.fill(base + 'unitWeight', '2');
+    eq((await out('iw:' + id)).trim(), '6 kg');
+    await page.fill(base + 'qty', '4');
+    eq((await out('iw:' + id)).trim(), '8 kg');
+    eq((await out('load')).trim(), '8 kg');
+  });
+  await check('consommer une potion sans valeur négative', async () => {
+    await page.click('[data-action="row-add"][data-list="inventory.magicItems"]');
+    const id = (await db()).characters[0].inventory.magicItems[0].id;
+    const base = `#f-inventory_magicItems__${id.replace(/[^A-Za-z0-9_-]/g, '_')}_`;
+    await page.fill(base + 'name', 'Potion de soins');
+    await page.fill(base + 'charges', '1');
+    await page.press(base + 'charges', 'Tab');
+    await page.click(`[data-action="consume"][data-id="${id}"]`);
+    await confirmModal('Consommer');
+    eq((await db()).characters[0].inventory.magicItems[0].charges, 0);
+    ok(await page.locator(`[data-action="consume"][data-id="${id}"]`).isDisabled(), 'bouton désactivé à 0');
+    await page.fill(base + 'charges', '-2');
+    eq(await page.getAttribute(base + 'charges', 'aria-invalid'), 'true');
+    eq((await db()).characters[0].inventory.magicItems[0].charges, 0, 'valeur négative non enregistrée');
+  });
+  await check('bourse : retrait supérieur au contenu refusé', async () => {
+    await page.fill('#f-inventory_purse_po', '10');
+    await page.click('[data-action="coin"][data-coin="po"][data-dir="-1"]');
+    await page.fill('#dlg-num', '15'); await confirmModal('Valider');
+    eq((await db()).characters[0].inventory.purse.po, 10);
+    await page.click('[data-action="coin"][data-coin="po"][data-dir="-1"]');
+    await page.fill('#dlg-num', '4'); await confirmModal('Valider');
+    eq((await db()).characters[0].inventory.purse.po, 6);
+  });
+
+  console.log('Sorts');
+  await check('préparer deux occurrences, en lancer une, l’autre disponible ; annuler et récupérer', async () => {
+    const mira = (await db()).characters.find((c) => c.identity.cls === 'mage');
+    await page.selectOption('#char-switch', mira.id);
+    await go('classe');
+    await page.fill('#f-classData_mage_slots_0_base', '2');
+    await page.click('[data-action="row-add"][data-list="classData.mage.spells"]');
+    const sid = (await db()).characters.find((c) => c.id === mira.id).classData.mage.spells[0].id;
+    const base = `#f-classData_mage_spells__${sid.replace(/[^A-Za-z0-9_-]/g, '_')}_`;
+    await page.fill(base + 'level', '1');
+    await page.fill(base + 'name', 'Projectile magique');
+    await page.click(`[data-action="prepare"][data-id="${sid}"]`);
+    await page.click(`[data-action="prepare"][data-id="${sid}"]`);
+    let m = (await db()).characters.find((c) => c.id === mira.id).classData.mage;
+    eq(m.preparations.length, 1); eq(m.preparations[0].quantityPrepared, 2);
+    // troisième préparation : dépassement -> refus sans dérogation
+    await page.click(`[data-action="prepare"][data-id="${sid}"]`);
+    await confirmModal('Annuler');
+    m = (await db()).characters.find((c) => c.id === mira.id).classData.mage;
+    eq(m.preparations[0].quantityPrepared, 2, 'dépassement refusé');
+    await go('partie');
+    const pid = m.preparations[0].id;
+    await page.click(`[data-action="cast"][data-id="${pid}"]`);
+    eq((await out('pc:' + pid)).trim(), '1 / 2');
+    await page.click(`[data-action="uncast"][data-id="${pid}"]`);
+    eq((await out('pc:' + pid)).trim(), '2 / 2');
+    await page.click(`[data-action="cast"][data-id="${pid}"]`);
+    await page.click(`[data-action="cast"][data-id="${pid}"]`);
+    eq((await out('pc:' + pid)).trim(), '0 / 2');
+    await page.click(`[data-action="cast"][data-id="${pid}"]`);
+    await confirmModal('Annuler');
+    eq((await out('pc:' + pid)).trim(), '0 / 2', 'pas de lancer au-delà sans dérogation');
+    await page.click('[data-action="recover"][data-cls="mage"]');
+    await confirmModal('Récupérer');
+    eq((await out('pc:' + pid)).trim(), '2 / 2');
+    await go('classe');
+    eq((await out('sl:mage:1:r')).trim(), '2');
+  });
+
+  console.log('Talents et compétences');
+  await check('compétence calculée d’après les caractéristiques, points répartis, case « connue »', async () => {
+    const aldra = (await db()).characters.find((c) => c.identity.cls === 'warrior');
+    await page.selectOption('#char-switch', aldra.id);
+    await go('fiche');
+    for (const [k, val] of [['str', 19], ['dex', 15], ['con', 17], ['int', 9], ['wis', 13], ['cha', 12]]) await page.fill(`#f-attributes_${k}_score`, String(val));
+    await go('competences');
+    eq((await out('ct:fouille')).trim(), '55'); // (13 + 9) / 2 × 5
+    eq((await out('ct:natation')).trim(), '90'); // (19 + 17) / 2 × 5
+    eq((await out('ct:diplomatie')).trim(), '56'); // (13 + 9 + 12) / 3 × 5, arrondi inférieur
+    eq((await out('ct:ecouter')).trim(), '15');
+    await page.fill('#f-competences_fouille_bonus', '10');
+    eq((await out('ct:fouille')).trim(), '65');
+    eq((await out('ct:forge')).trim(), '—', 'non connue par défaut');
+    await page.check('#f-competences_forge_known');
+    eq((await out('ct:forge')).trim(), '34'); // (15 + 19) / 2 × 2
+  });
+  await check('talents à cocher : rangs multiples, talent dépendant verrouillé, affichage en mode Partie', async () => {
+    const sub = page.locator('[data-action="talent"][data-id="spe-martiale-sup"][data-rank="1"]');
+    ok(await sub.isDisabled(), 'sous-talent verrouillé sans le parent');
+    await page.click('[data-action="talent"][data-id="spe-martiale"][data-rank="1"]');
+    await page.click('[data-action="talent"][data-id="rage"][data-rank="1"]');
+    await page.click('[data-action="talent"][data-id="robustesse"][data-rank="2"]');
+    ok(!(await sub.isDisabled()), 'sous-talent déverrouillé');
+    eq((await out('talentN')).trim(), '4');
+    await page.click('[data-action="talent"][data-id="robustesse"][data-rank="2"]');
+    eq((await db()).characters.find((c) => c.identity.cls === 'warrior').talents.robustesse.ranks, 1);
+    await page.fill('#f-talents_spe-martiale_note', 'Cimeterre');
+    await go('partie');
+    const txt = await page.locator('.play-talents').textContent();
+    ok(txt.includes('Spécialisation martiale') && txt.includes('Cimeterre') && txt.includes('Rage de berserker'), txt);
+  });
+
+  await check('listes à cocher de la feuille : alignement, langues, rations, vade retro', async () => {
+    await go('fiche');
+    await page.click('[data-action="align"][data-value="Chaotique neutre"]');
+    await page.fill('#f-fiche-con', '+3');
+    eq((await db()).characters.find((x) => x.identity.cls === 'warrior').attributes.con.hpBonus, '+3');
+    await go('competences');
+    await page.click('[data-action="lang-toggle"][data-name="Commun"]');
+    await page.click('[data-action="lang-toggle"][data-name="Orque"]');
+    await page.click('[data-action="lang-toggle"][data-name="Orque"]');
+    const c = (await db()).characters.find((x) => x.identity.cls === 'warrior');
+    eq(c.identity.alignment, 'Chaotique neutre');
+    eq(c.languages.map((l) => l.name).join(), 'Commun');
+    await go('sac');
+    await page.click('[data-action="rations"][data-n="5"]');
+    await page.click('[data-action="rations"][data-n="5"]');
+    eq((await db()).characters.find((x) => x.id === c.id).inventory.rations, 4);
+    const odo = (await db()).characters.find((x) => x.identity.cls === 'cleric');
+    await page.selectOption('#char-switch', odo.id);
+    await go('classe');
+    await page.click('[data-action="turning-preset"]');
+    await page.click('[data-action="turning-preset"]');
+    eq((await db()).characters.find((x) => x.id === odo.id).classData.cleric.turning.length, 12);
+  });
+  await check('arme : total toucher (Force + Magie) reporté dans le TACO final', async () => {
+    const aldra = (await db()).characters.find((c) => c.identity.cls === 'warrior');
+    await page.selectOption('#char-switch', aldra.id);
+    await go('combat');
+    await page.fill('#f-combat_tacoBase', '18');
+    await page.click('[data-action="row-add"][data-list="combat.weapons"]');
+    const wid = (await db()).characters.find((c) => c.id === aldra.id).combat.weapons[0].id;
+    const base = `#f-combat_weapons__${wid.replace(/[^A-Za-z0-9_-]/g, '_')}_`;
+    await page.fill(base + 'name', 'Cimeterre');
+    await page.fill(base + 'hitStr', '3'); await page.fill(base + 'hitMagic', '0');
+    await page.fill(base + 'dmgStr', '7');
+    eq((await out('wh:' + wid)).trim(), '+3');
+    eq((await out('wd:' + wid)).trim(), '+7');
+    eq((await out('wt:' + wid)).trim(), '15');
+  });
+
+  await check('tableaux du livre : choisir une arme et des sorts dans les listes', async () => {
+    const pick = async (names, q) => { for (const n of names) { await page.fill('#pick-q', q ? n : ''); await page.locator('.pick-item:visible', { hasText: n }).first().locator('input').check(); } };
+    const mageId = (await db()).characters.find((x) => x.identity.cls === 'mage').id;
+    const active = async () => (await db()).characters.find((x) => x.id === mageId);
+    await page.selectOption('#char-switch', mageId);
+    await go('combat');
+    await page.click('[data-action="pick-weapon"]');
+    await pick(['Épée longue', 'Arc long composite'], true);
+    await page.click('#dialog-root .btn.primary');
+    let c = await active();
+    const w = c.combat.weapons.slice(-2);
+    eq(w[0].name, 'Épée longue'); eq(w[0].dmgSM, '1-8'); eq(w[0].dmgL, '1-12');
+    eq(w[1].range, 'C 6 / M 12 / L 21'); eq(w[1].attacks, '2');
+    await go('classe');
+    const before = c.classData.mage.spells.length;
+    await page.click('[data-action="pick-spell"]');
+    await pick(['Boule de Feu', 'Toile d’Araignée'], true);
+    await page.click('#dialog-root .btn.primary');
+    c = await active();
+    const sp = c.classData.mage.spells.slice(before);
+    eq(sp.map((s) => s.name + ':' + s.level).join(), 'Toile d’Araignée:2,Boule de Feu:3');
+    await page.click('[data-action="pick-spell"]');
+    await page.fill('#pick-q', 'boule de feu');
+    ok(await page.locator('.pick-item:visible', { hasText: /^Boule de Feu/ }).first().locator('input').isDisabled(), 'sort déjà au grimoire non reproposé');
+    await page.keyboard.press('Escape');
+  });
+
+  console.log('Plans de donjon');
+  await check('tracer une salle, poser une porte et un repère, annuler, persistance', async () => {
+    await go('plans');
+    await page.click('[data-action="map-new"]');
+    await page.fill('#nm-name', 'Crypte');
+    await confirmModal('Créer');
+    const at = (cx, cy) => [box.x + cx * 24 + 12, box.y + cy * 24 + 12];
+    await page.click('[data-tool="room"]');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const box = await page.locator('#map-canvas').boundingBox();
+    await page.mouse.move(...at(2, 2)); await page.mouse.down(); await page.mouse.move(...at(4, 3)); await page.mouse.move(...at(6, 5));
+    eq(await page.textContent('#map-dim'), 'Salle : 5 × 4 cases · 15 × 12 m', 'dimension affichée pendant le tracé');
+    await page.mouse.up();
+    ok(!/Salle/.test(await page.textContent('#map-dim')), 'dimension retirée après le tracé');
+    let m = (await db()).maps[0];
+    eq(Object.keys(m.cells).length, 20, 'salle 5 × 4');
+    const clickCell = async (cx, cy) => { await page.evaluate(() => window.scrollTo(0, 0)); const bb = await page.locator('#map-canvas').boundingBox(); await page.mouse.click(bb.x + cx * 24 + 12, bb.y + cy * 24 + 12); };
+    await page.click('[data-tool="door"]');
+    await clickCell(2, 3);
+    await page.click('[data-tool="note"]');
+    await clickCell(4, 4);
+    m = (await db()).maps[0];
+    eq(m.tokens.map((t) => t.k).join(), 'door,note');
+    await page.fill(`[data-note="${m.tokens[1].id}"]`, 'Sarcophage');
+    await page.click('[data-action="map-undo"]');
+    eq((await db()).maps[0].tokens.length, 1, 'annulation du repère');
+    await page.click('[data-tool="erase"]');
+    await page.evaluate(() => window.scrollTo(0, 0)); const box2 = await page.locator('#map-canvas').boundingBox();
+    await page.mouse.click(box2.x + 6 * 24 + 12, box2.y + 5 * 24 + 12);
+    eq(Object.keys((await db()).maps[0].cells).length, 19);
+    await flush();
+    await page.reload(); await page.waitForFunction(() => window.__grimoire?.db);
+    m = (await db()).maps[0];
+    eq(m.name, 'Crypte'); eq(Object.keys(m.cells).length, 19); eq(m.tokens.length, 1);
+    await page.click('[data-tool="link"]');
+    await page.evaluate(() => window.scrollTo(0, 0)); const b3 = await page.locator('#map-canvas').boundingBox();
+    await page.mouse.move(b3.x + 5 * 24 + 12, b3.y + 3 * 24 + 12); await page.mouse.down(); await page.mouse.move(b3.x + 12 * 24 + 12, b3.y + 3 * 24 + 12, { steps: 2 });
+    eq(await page.textContent('#map-dim'), 'Connecteur : 7 cases · 21 m');
+    await page.mouse.up();
+    eq((await db()).maps[0].links.length, 1, 'connecteur enregistré');
+    await page.click('[data-action="map-fit"]');
+    ok(await page.evaluate(() => { const c = document.querySelector('#map-canvas'), s = document.querySelector('#map-scroll'); return c.clientWidth <= s.clientWidth; }), 'vue d’ensemble : le plan tient dans la largeur');
+    await page.click('[data-action="map-zoom"][data-step="6"]');
+    const painted = await page.evaluate(() => { const c = document.querySelector('#map-canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 230 && d[i + 1] > 225) n++; return n; });
+    ok(painted > 1000, 'le plan est dessiné sur le canvas');
+  });
+
+  console.log('Sauvegarde');
+  let exported;
+  await check('export JSON fidèle puis import en remplacement', async () => {
+    await go('sauvegardes');
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('[data-action="export"][data-scope="all"]')]);
+    exported = fs.readFileSync(await dl.path(), 'utf8');
+    await page.waitForTimeout(300);
+    const data = JSON.parse(exported);
+    eq(data.app, 'grimoire-du-joueur'); eq(data.characters.length, 4); eq(data.maps.length, 1, 'plans inclus dans l’export du groupe');
+    const before = await db();
+    // modifier puis réimporter en mode remplacement
+    await page.evaluate(() => { window.__grimoire.db.characters[0].identity.name = 'Modifié'; });
+    await page.setInputFiles('#import-file', { name: 'groupe.json', mimeType: 'application/json', buffer: Buffer.from(exported) });
+    await page.waitForSelector('#imp-go');
+    await page.check('input[name="imp-mode"][value="replace"]');
+    await page.click('#imp-go');
+    await confirmModal('Importer');
+    const after = await db();
+    eq(after.characters.length, 4);
+    eq(after.characters[0].identity.name, before.characters[0].identity.name);
+    eq(JSON.stringify(after.characters.map((c) => c.identity)), JSON.stringify(before.characters.map((c) => c.identity)));
+  });
+  await check('JSON malformé rejeté sans perte', async () => {
+    const before = JSON.stringify((await db()).characters);
+    await page.fill('#import-text', '{ "app": "grimoire-du-joueur", "characters": [ ');
+    await page.click('[data-action="import-text"]');
+    ok(await page.locator('#import-preview .banner.err').isVisible(), 'message d’erreur');
+    eq(JSON.stringify((await db()).characters), before);
+  });
+  await check('import en duplication ajoute des copies', async () => {
+    await page.setInputFiles('#import-file', { name: 'groupe.json', mimeType: 'application/json', buffer: Buffer.from(exported) });
+    await page.waitForSelector('#imp-go');
+    await page.check('input[name="imp-mode"][value="duplicate"]');
+    await page.click('#imp-go');
+    await confirmModal('Importer');
+    eq((await db()).characters.length, 8);
+  });
+  await check('suppression confirmée (annulation possible avant)', async () => {
+    await go('accueil');
+    const victim = (await db()).characters[7];
+    await page.click(`[data-action="del-char"][data-id="${victim.id}"]`);
+    await confirmModal('Annuler');
+    eq((await db()).characters.length, 8);
+    for (let i = 0; i < 4; i++) {
+      const v = (await db()).characters.at(-1);
+      await page.click(`[data-action="del-char"][data-id="${v.id}"]`);
+      await confirmModal('Supprimer');
+    }
+    eq((await db()).characters.length, 4);
+  });
+  await check('champs vides conservés (vide ≠ 0)', async () => {
+    const c = (await db()).characters.find((x) => x.identity.cls === 'thief');
+    eq(c.identity.level, null); eq(c.combat.hpMax, null);
+    await page.selectOption('#char-switch', c.id);
+    await go('fiche');
+    await page.fill('#f-identity_level', '0');
+    eq((await db()).characters.find((x) => x.id === c.id).identity.level, 0);
+    await page.fill('#f-identity_level', '');
+    eq((await db()).characters.find((x) => x.id === c.id).identity.level, null);
+  });
+  await check('injection HTML neutralisée', async () => {
+    await page.fill('#f-identity_name', '<img src=x onerror="window.__pwned=1">');
+    await go('accueil');
+    await go('partie');
+    eq(await page.evaluate(() => window.__pwned), undefined);
+    ok((await page.locator('.play-head h1').textContent()).includes('<img'), 'texte affiché littéralement');
+    await go('fiche'); await page.fill('#f-identity_name', 'Sill');
+  });
+  await check('archivage et filtre par campagne', async () => {
+    await go('accueil');
+    const c = (await db()).characters[1];
+    await page.click(`[data-action="arch-char"][data-id="${c.id}"]`);
+    eq(await page.locator('.chars > li.char').count(), 3);
+    await page.check('#show-arch');
+    eq(await page.locator('.chars > li.char').count(), 4);
+    await page.click(`[data-action="arch-char"][data-id="${c.id}"]`);
+    await page.selectOption('#camp-filter', 'Les Marches');
+    eq(await page.locator('.chars > li.char').count(), 4);
+  });
+  await check('fonctionnement hors ligne après chargement (service worker)', async () => {
+    await flush();
+    await page.goto(BASE + '#accueil');
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.reload(); await page.waitForFunction(() => window.__grimoire?.db);
+    await ctx.setOffline(true);
+    await page.reload(); await page.waitForFunction(() => window.__grimoire?.db);
+    eq((await db()).characters.length, 4);
+    await go('partie');
+    ok(await page.locator('.hp-card').isVisible());
+    await ctx.setOffline(false);
+  });
+
+  console.log('Écrans');
+  const routes = ['accueil', 'fiche', 'combat', 'sac', 'competences', 'classe', 'journal', 'partie', 'plans', 'sauvegardes'];
+  const all = (await db()).characters;
+  for (const [label, vp] of [['téléphone 360 px', { width: 360, height: 780 }], ['tablette 820 px', { width: 820, height: 1180 }], ['ordinateur 1366 px', { width: 1366, height: 900 }]]) {
+    await check(`${label} : aucun débordement horizontal, sur chaque écran et chaque classe`, async () => {
+      await page.setViewportSize(vp);
+      const bad = [];
+      for (const c of all) {
+        await page.selectOption('#char-switch', c.id);
+        for (const r of routes) {
+          await go(r);
+          const o = await page.evaluate(() => {
+            const w = document.documentElement.clientWidth;
+            const sw = document.documentElement.scrollWidth;
+            const wide = [...document.querySelectorAll('#main *')].filter((e) => { const b = e.getBoundingClientRect(); return b.width && b.right > w + 1 && !e.closest('.tbl-wrap'); }).slice(0, 3).map((e) => e.tagName + '.' + e.className);
+            return { sw, w, wide };
+          });
+          if (o.sw > o.w || o.wide.length) bad.push(`${c.identity.cls}/${r}: ${o.sw}>${o.w} ${o.wide.join(' ')}`);
+        }
+      }
+      ok(!bad.length, bad.join('\n'));
+    });
+  }
+  await check('boutons tactiles ≥ 40 px sur téléphone', async () => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    await go('partie');
+    const small = await page.evaluate(() => [...document.querySelectorAll('#main button, #bottom-nav a, #bottom-nav button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 40).map((b) => b.textContent.trim()));
+    ok(!small.length, small.join(', '));
+  });
+  await check('impression A4 : fiche de chaque classe et formulaires vierges', async () => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ media: 'print' });
+    for (const c of all) {
+      await page.evaluate((id) => { window.__grimoire.db.activeCharacterId = id; }, c.id);
+      await go('accueil');
+      await go('sauvegardes');
+      await page.evaluate(() => { window.print = () => {}; });
+      await page.evaluate(() => document.querySelector('[data-action="print"][data-what="sheet"]').click());
+      await page.waitForTimeout(100);
+      const n = await page.locator('#print-root .ppage').count();
+      ok(n >= 6, `${c.identity.cls} : ${n} pages`);
+      ok(await page.locator('#print-root').isVisible(), 'zone d’impression visible en média print');
+      ok(!(await page.locator('#side-nav').isVisible()), 'menus masqués');
+    }
+    const pdf = await page.pdf({ format: 'A4' });
+    ok(pdf.length > 10000, 'PDF généré');
+    await page.evaluate(() => document.querySelector('[data-action="print"][data-what="blank-common"]').click());
+    await page.waitForTimeout(100);
+    eq(await page.locator('#print-root .ppage').count(), 7);
+    await page.emulateMedia({ media: 'screen' });
+  });
+  await check('aucune erreur JavaScript ni boîte native', async () => { ok(!errors.length, errors.join('\n')); });
+
+  await browser.close();
+  srv.close();
+  console.log(`\n${passes} réussis, ${failures} échoués`);
+  process.exit(failures ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });

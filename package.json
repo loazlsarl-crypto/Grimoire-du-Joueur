@@ -1,0 +1,12 @@
+{
+  "name": "grimoire-du-joueur",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Application personnelle de fiches de personnage (guerrier, voleur, mage, clerc), en français, hors ligne.",
+  "type": "module",
+  "scripts": {
+    "start": "python3 -m http.server 8080",
+    "test": "node --test tests/unit.test.mjs",
+    "test:acceptance": "node tests/acceptance.cjs"
+  }
+}

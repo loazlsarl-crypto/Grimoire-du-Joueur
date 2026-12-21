@@ -1,0 +1,172 @@
+# Grimoire du joueur
+
+Application web personnelle de fiches de personnage pour vos parties de jeu de rôle fantasy
+(2e édition), en français. Quatre classes : guerrier, voleur, mage et clerc. Fonctionne sur
+Android et ordinateur, hors réseau, sans compte ni serveur.
+
+> Application personnelle non officielle. Aucune table de règles n’est intégrée : toutes les
+> valeurs sont saisies selon les règles de votre MJ. Les calculs se limitent à des additions
+> transparentes (avec le détail affiché) et chaque valeur calculée accepte une correction manuelle.
+
+## Démarrage
+
+Aucune installation ni dépendance. Il faut seulement servir le dossier en HTTP (les modules
+JavaScript ne se chargent pas en `file://`) :
+
+```bash
+cd grimoire-du-joueur
+python3 -m http.server 8080        # ou : npx serve .
+```
+
+Ouvrez ensuite <http://localhost:8080>. Au premier lancement, une fiche vierge est créée.
+
+### Installer comme application (PWA)
+
+Servi sur **HTTPS** ou **localhost**, le site est installable :
+- Android (Chrome) : menu ⋮ → « Installer l’application » / « Ajouter à l’écran d’accueil ».
+- Ordinateur (Chrome / Edge) : icône d’installation dans la barre d’adresse.
+
+Après la première ouverture, l’application fonctionne sans réseau (service worker, cache versionné).
+Pour un usage sur téléphone, hébergez le dossier sur n’importe quel hébergement statique HTTPS
+(GitHub Pages, Netlify, serveur personnel…).
+
+## Fonctions
+
+| Écran | Contenu |
+|---|---|
+| Accueil | Liste des personnages (portrait, classe, niveau, PV, dernière modification), filtre par campagne, création, duplication, archivage, suppression confirmée |
+| Personnage | Identité, portrait importé depuis l’appareil, 6 caractéristiques en grand + détails repliables, ajustements |
+| Combat | PV, TACO (base − bonus), CA descendante détaillée, CA de dos, 5 jets de protection, armes (TACO final par arme, maîtrise liée sans double bonus), munitions, effets, fatigue, blessures |
+| Inventaire | Bourse (PC, PA, PE, PO, PP, autres) avec +/− historisés, équipement (poids total = qté × poids unitaire, porté/stocké), charge et bannière de dépassement, objets magiques avec consommation confirmée |
+| Compétences | Compétences non martiales (réordonnables, jet D20), langues (parlé/lu/écrit), aptitudes |
+| Classe | Guerrier : maîtrises, styles, options de combat. Voleur : 8 talents en % avec détail du calcul et jet D100. Mage (9 niveaux) / Clerc (7 niveaux) : emplacements, grimoire ou liste de prières, préparations, lancer/annuler, effets actifs, récupération confirmée ; clerc : sphères, renvoi des morts-vivants, devoirs |
+| Journal | Quêtes (état), contacts (recherche), XP par entrées avec cumul, notes datées (recherche), historique des actions rapides avec annulation |
+| Mode Partie | PV en grand + dégâts/soins/annulation, CA/TACO/initiative, armes équipées avec jet D20, dés D4–D100 (nombre + modificateur), effets et « round suivant », sorts préparés, talents de voleur, note rapide |
+| Tableaux du livre | Dans Combat, « Choisir dans le tableau des armes » (tableaux 92 et 94 : dégâts P/M et G, portées, cadence) ; dans Classe, « Choisir dans les tableaux de sorts » (tableaux 95 à 99 : clerc, druide, magicien, illusionniste, tours mineurs). Recherche, filtre par liste, sélection multiple ; les lignes ajoutées restent modifiables |
+| Plans | Éditeur de plans de donjon sur grille. Tracé : salle, salle ronde, couloir coudé, connecteur entre salles, effacement de zone, gomme ; la dimension (cases et mètres, selon l’échelle du plan) s’affiche pendant le tracé. Terrains : sol, eau, lave, fosse, herbe, éboulis. 22 symboles par famille (portes et passages, mobilier et décor, rencontres, repères numérotés avec légende). Vue d’ensemble, zoom, annulation, plusieurs plans, export PNG, impression. Les plans sont enregistrés sur l’appareil et inclus dans « Exporter tout le groupe » |
+| Sauvegardes | Export JSON (un personnage ou le groupe, portraits inclus au choix), import validé avec aperçu et choix fusionner / dupliquer / remplacer, impression A4, paramètres, aide |
+
+Règles de saisie : un champ vide reste vide (≠ 0) ; quantités, emplacements et monnaies refusent
+les valeurs négatives ; les modificateurs, la CA et les PV acceptent les signes négatifs ; les PV
+négatifs sont un paramètre de table ; un personnage n’est jamais supprimé automatiquement.
+
+### Règles de la table (cases à cocher)
+
+Le fichier `js/data/catalog.js` contient les listes transcrites des feuilles du groupe ; modifiez-le
+pour les ajuster :
+
+- **Talents** (Divers, Magie, Voleur, Combat) : cases à cocher, talents à plusieurs rangs, talents
+  dépendants verrouillés tant que le talent parent n’est pas pris, étiquettes de classe et de
+  caractéristique requise (indicatives). Les effets sont affichés pour mémoire et rappelés en mode
+  Partie ; aucun bonus n’est appliqué automatiquement à la fiche.
+- **Compétences en %** : case « connue », base calculée d’après les caractéristiques (formule de la
+  feuille, arrondi à l’entier inférieur), points répartis, correction manuelle, jet D100.
+- Alignement et sexe en liste, langues courantes à cocher, emplacements d’objets magiques équipés,
+  cases de rations, gemmes, poisons et attaque dans le dos (voleur), types de morts-vivants du vade
+  retro, armes avec colonnes Toucher/Dégâts Force et Magie, historique et personnalité, familier.
+- **PV** : jauge circulaire colorée selon l’état, boutons rapides −5 / −1 / +1 / +5, PV temporaires.
+
+## Sauvegarde et confidentialité
+
+- Enregistrement automatique après chaque modification dans **IndexedDB** (portraits stockés en Blob),
+  avec repli sur `localStorage` puis mémoire si le navigateur l’interdit. L’état est affiché en haut :
+  « Enregistré » ou « Erreur d’enregistrement ».
+- Aucune donnée n’est envoyée à un serveur, aucune télémétrie.
+- Pas de synchronisation automatique entre appareils : utilisez **Exporter** puis **Importer**.
+- Les données vivent dans le navigateur : vider les données du site les efface. Exportez régulièrement.
+
+## Impression
+
+Sauvegardes → Imprimer : fiche complète du personnage actif (socle commun + pages de sa classe)
+ou formulaires vierges. Mise en page A4 noir et blanc sans menus ; choisissez « Enregistrer en PDF »
+dans la boîte d’impression du navigateur.
+
+## Structure
+
+```
+index.html              coquille de l’application
+styles.css              thème (anthracite, parchemin, or) + styles d’impression A4
+manifest.webmanifest    PWA
+service-worker.js       cache hors ligne versionné
+icons/                  icônes originales (SVG + PNG)
+js/app.js               point d’entrée : déclare les écrans, enregistre les actions, démarre
+
+js/data/                données, sans accès à l’écran
+  model.js              schéma (schemaVersion), fabriques, migration, validation d’import
+  catalog.js            listes de la table : talents, compétences, langues, emplacements…
+  rulebook.js           tableaux du livre : armes (92, 94) et listes de sorts (95 à 99)
+  maps.js               plans de donjon : modèle et opérations (peindre, salle, symboles, annulation)
+  storage.js            persistance IndexedDB / localStorage / mémoire
+js/rules/calc.js        calculs purs (PV, poids, CA, TACO, emplacements, dés…)
+
+js/core/                noyau
+  context.js            ctx : état partagé, enregistrement, historique et annulation
+  shell.js              navigation et rendu de l’écran courant
+  fields.js             liaison des champs [data-path] au personnage
+  events.js             répartiteur : data-action, data-change, data-input, data-submit, data-ui
+  portraits.js          portraits (blobs)
+  files.js              téléchargement de fichiers
+
+js/actions/             ce que font les boutons, par domaine
+  navigation, characters, rows, sheet, combat, dice, inventory, magic, maps, backup
+
+js/ui/                  affichage
+  dom.js                échappement HTML, champs liés, listes dynamiques, icônes
+  dialogs.js            boîtes de dialogue intégrées, notifications
+  print.js              pages d’impression
+  views/                un module par écran
+  components/           fragments partagés entre écrans (PV, sorts préparés, historique, choix
+                        dans une liste, dessin d’un plan…)
+
+tests/unit.test.mjs     tests unitaires (Node), dont les règles d’architecture ci-dessous
+tests/acceptance.cjs    scénarios d’acceptation dans Chromium (Playwright)
+```
+
+### Règles d’architecture
+
+Tous les écrans et toutes les actions suivent le même contrat ; les tests unitaires le vérifient.
+
+- **Un écran** (`js/ui/views/x.js`) exporte `title`, `render(c, ctx)` et, au besoin, `outputs(c, ctx)`
+  (valeurs calculées des `[data-out]`), `mount(root, ctx)` (branchements impossibles en HTML, comme
+  le dessin au pointeur) et `sync(root, ctx)` (filtres). Rien d’autre. Un écran n’importe jamais un
+  autre écran : ce qui est partagé va dans `components/`.
+- **Une interaction** se déclare dans le HTML : `data-action="nom"` (clic), `data-change="nom"`,
+  `data-input="nom"`, `data-submit="nom"` (Ctrl+Entrée). Le gestionnaire du même nom se trouve dans
+  un module de `js/actions/` et a toujours la signature `(élément, ctx)`. Un nom n’a qu’un
+  gestionnaire, et tout gestionnaire est utilisé.
+- **`ctx`** est le seul point d’accès à l’état : `ctx.db`, `ctx.ui`, `ctx.c` (personnage actif),
+  `ctx.touch(c)`, `ctx.save()`, `ctx.render()`, `ctx.go(écran)`, `ctx.addHistory(…)`,
+  `ctx.undoEntry(…)`, `ctx.portraits`, `ctx.download(…)`.
+- **Couches** : `data` et `rules` n’importent ni `ui`, ni `core`, ni `actions` ; `ui` n’importe ni
+  `core` ni `actions` ; `core` n’importe ni écran ni action.
+- **Ajouter un écran** : créer le module dans `views/`, l’ajouter à la liste de `js/app.js` et à la
+  liste des fichiers de `service-worker.js` (un test signale tout oubli).
+
+Modèle : `{ schemaVersion, characters[], activeCharacterId, settings, lastBackupAt, maps[] }`. Chaque élément
+de liste (arme, objet, sort, préparation, quête, contact, entrée d’XP, note) a un `id` stable ; les
+relations se font par `id`. Les modules `classData.warrior/.thief/.mage/.cleric` sont tous conservés,
+même masqués, lors d’un changement de classe confirmé.
+
+## Tests
+
+```bash
+npm test                    # tests unitaires (node --test), sans dépendance
+npm run test:acceptance     # scénarios du cahier des charges, nécessite Playwright + Chromium
+```
+
+Les scénarios d’acceptation couvrent : création des 4 classes et rechargement, combat
+(22/17 → −4 → +3 = 16, annulation des soins = 13), inventaire (3 × 2 = 6 → 4 × 2 = 8, potion sans
+valeur négative), sorts (2 préparations, 1 lancée, l’autre disponible, annulation, récupération
+confirmée), export/import fidèles, JSON malformé rejeté sans perte, suppression confirmée, champs vides
+conservés, injection HTML neutralisée, hors ligne après chargement, absence de débordement horizontal
+à 360 px / tablette / ordinateur sur chaque écran et chaque classe, impression A4 de chaque classe.
+
+## Limites connues
+
+- Tableaux du livre : le tableau 93 (facteur de rapidité, ajustements par type d’armure) n’est pas repris ; pour les sorts, seuls le nom et le niveau sont pré-remplis.
+- Plans de donjon : le dessin se fait au doigt, au stylet ou à la souris (pas au clavier).
+- Pas de synchronisation entre appareils (export/import manuel).
+- Aucune règle ni table officielle intégrée ; les jets affichent le résultat brut, le MJ tranche.
+- Pas de moteur de combat : l’application assiste la partie sur table.
+- Dans un aperçu intégré (cadre sandbox), l’impression, le service worker et parfois le stockage
+  peuvent être bloqués : utilisez la version autonome servie en HTTP(S).
