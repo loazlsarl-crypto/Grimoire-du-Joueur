@@ -11,7 +11,9 @@ export function rollHtml(r) {
 // Boutons de jet d'une arme : toucher (D20 contre le TACO), puis dégâts contre P/M et contre G
 // lorsque le texte des dégâts se lit comme des dés (« 1-8 » → D8).
 export function weaponRollButtons(w, { primary = false } = {}) {
-  const dmg = [['sm', 'P/M', w.dmgSM], ['l', 'G', w.dmgL]].filter(([, , t]) => damageDice(t));
+  // un bouton par champ de dégâts rempli ; s'ils sont tous vides, un bouton qui explique quoi saisir
+  let dmg = [['sm', 'P/M', w.dmgSM], ['l', 'G', w.dmgL]].filter(([, , t]) => String(t ?? '').trim());
+  if (!dmg.length) dmg = [['sm', '', '']];
   return `<button type="button" class="btn small${primary ? ' primary' : ''}" data-action="roll-weapon" data-id="${esc(w.id)}" title="Jet pour toucher : D20 contre le TACO">${ico('die')} Toucher (D20)</button>`
-    + dmg.map(([k, l, t]) => `<button type="button" class="btn small" data-action="roll-damage" data-id="${esc(w.id)}" data-size="${k}" title="Dégâts contre une créature ${l === 'G' ? 'grande' : 'petite ou moyenne'} : ${esc(t)}">${ico('die')} Dégâts ${l}</button>`).join('');
+    + dmg.map(([k, l, t]) => `<button type="button" class="btn small" data-action="roll-damage" data-id="${esc(w.id)}" data-size="${k}" title="${t ? `Dégâts contre une créature ${l === 'G' ? 'grande' : 'petite ou moyenne'} : ${esc(t)}` : 'Dégâts à renseigner dans l’écran Combat'}">${ico('die')} Dégâts${l ? ' ' + l : ''}</button>`).join('');
 }

@@ -183,9 +183,10 @@ export function damageDice(text) {
   const t = String(text ?? '').trim().toLowerCase().replace(/\s+/g, '').replace(/[–—]/g, '-');
   const ok = (s) => [2, 3, 4, 6, 8, 10, 12, 20, 100].includes(s);
   if (/^\d+$/.test(t) && Number(t) >= 1) return { count: 0, sides: 0, mod: Number(t) }; // dégât fixe
-  let m = t.match(/^(\d*)d(\d+)([+-]\d+)?$/);
+  // le premier jet reconnu dans le texte compte : « 1d6+1 (feu) », « 1-8 épée »
+  let m = t.match(/(?:^|[^\d])(\d*)d(\d+)([+-]\d+)?(?![\d])/) || t.match(/^()d(\d+)([+-]\d+)?/);
   if (m) { const count = Number(m[1] || 1), sides = Number(m[2]), mod = Number(m[3] || 0); return ok(sides) && count >= 1 && count <= 100 ? { count, sides, mod } : null; }
-  m = t.match(/^(\d+)-(\d+)$/);
+  m = t.match(/(?:^|[^\d])(\d+)-(\d+)(?![\d])/);
   if (!m) return null;
   const a = Number(m[1]), b = Number(m[2]);
   if (a < 1 || b <= a) return null;

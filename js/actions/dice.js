@@ -44,7 +44,10 @@ export const actions = {
     const large = b.dataset.size === 'l';
     const text = large ? w.dmgL : w.dmgSM;
     const d = damageDice(text);
-    if (!d) { toast('Dégâts non lisibles comme des dés (ex. 1-8 ou 1d8).'); return; }
+    if (!d) {
+      toast(String(text ?? '').trim() ? `Dégâts « ${text} » non lisibles comme des dés : écrivez par exemple 1-8 ou 1d8 dans l’écran Combat.` : 'Dégâts de l’arme à renseigner dans l’écran Combat (par exemple 1-8 ou 1d8).', { ms: 6000 });
+      return;
+    }
     const bonus = weaponDmg(w).value || 0;
     const r = d.count ? rollDice({ sides: d.sides, count: d.count, mod: d.mod + bonus })
       : { sides: 0, count: 0, mod: d.mod + bonus, rolls: [], total: d.mod + bonus, label: 'Dégât fixe' };

@@ -464,6 +464,9 @@ test('armes : dés de dégâts lus depuis le livre ou en notation de dés', () =
   assert.deepEqual(damageDice('1-3'), { count: 1, sides: 3, mod: 0 });
   assert.deepEqual(damageDice('3-9'), { count: 3, sides: 3, mod: 0 });
   assert.deepEqual(damageDice('1'), { count: 0, sides: 0, mod: 1 }, 'dégât fixe');
+  assert.deepEqual(damageDice('1d6+1 (feu)'), { count: 1, sides: 6, mod: 1 }, 'texte autour des dés');
+  assert.deepEqual(damageDice('1-8 / 1-12'), { count: 1, sides: 8, mod: 0 }, 'premier jet reconnu');
+  assert.deepEqual(damageDice('D8'), { count: 1, sides: 8, mod: 0 });
   for (const bad of ['', null, '-', '1-1', '1-7', 'spécial', '1d7', '0-4']) assert.equal(damageDice(bad), null, String(bad));
   const melee = WEAPON_GROUPS[0].items, cim = melee.find((w) => w.name === 'Cimeterre');
   assert.deepEqual([cim.dmgSM, cim.dmgL], ['1-8', '1-8']);

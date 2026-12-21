@@ -13,7 +13,9 @@ export const title = 'Partie';
 export function render(c, ctx) {
   const cb = c.combat;
   const cls = c.identity.cls;
-  const weapons = cb.weapons.filter((w) => w.equipped);
+  // armes équipées ; si aucune n'est cochée « Équipée », toutes les armes, pour toujours pouvoir lancer
+  const equipped = cb.weapons.filter((w) => w.equipped);
+  const weapons = equipped.length ? equipped : cb.weapons;
   const lastRoll = ctx.ui.lastRoll;
 
   const hp = hpWidget(c, { flash: ctx.ui.hpFlash });
@@ -33,7 +35,7 @@ export function render(c, ctx) {
         ${!isEmpty(w.ammo) ? `<span class="ammo">Mun. <b data-out="ammo:${esc(w.id)}">${esc(w.ammo)}</b></span><button type="button" class="btn small" data-action="ammo-use" data-id="${esc(w.id)}"${Number(w.ammo) <= 0 ? ' disabled' : ''}>−1</button>` : ''}
         ${weaponRollButtons(w, { primary: true })}
       </div></li>`;
-  }).join('') : '<li class="empty">Aucune arme équipée. Cochez « Équipée » dans l’écran Combat.</li>';
+  }).join('') : '<li class="empty">Aucune arme. Ajoutez-en dans l’écran Combat.</li>';
 
   const dice = `<div class="card dice"><h2>Dés</h2>
       <div class="dice-btns">${DICE.map((d) => `<button type="button" class="btn die" data-action="roll" data-sides="${d}">D${d}</button>`).join('')}</div>
@@ -67,7 +69,7 @@ export function render(c, ctx) {
     <div class="play-head"><h1>${esc(c.identity.name || 'Sans nom')}</h1><span>${esc(classLabel(cls))}${!isEmpty(c.identity.level) ? ', niveau ' + esc(c.identity.level) : ''}</span></div>
     <div class="play-grid">
       <div class="col">${hp}${stats}
-        <section class="card"><h2>Armes équipées</h2><ul class="weapons">${wpn}</ul>
+        <section class="card"><h2>${equipped.length ? 'Armes équipées' : 'Armes'}</h2><ul class="weapons">${wpn}</ul>
           <div class="fld"><label for="f-combat_ammo">Munitions restantes (notes)</label><input id="f-combat_ammo" type="text" data-path="combat.ammo" data-kind="text" value="${esc(cb.ammo)}"></div></section>
         <section class="card"><h2>Effets en cours</h2>${effects}
           <button type="button" class="btn small" data-action="next-round">Round suivant</button></section>
