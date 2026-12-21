@@ -287,8 +287,8 @@ import { shapeCells, applyShape, shapeSize, TERRAIN_IDS, SYMBOL_IDS as SYM_IDS, 
 
 test('plans : formes (salle, salle ronde, couloir, effacement) et dimensions affichées', () => {
   const m = newMap({ size: '30x20' });
-  assert.equal(shapeSize(m, 'room', 2, 2, 6, 5), '5 × 4 cases · 15 × 12 m');
-  assert.equal(shapeSize(m, 'room', 6, 5, 2, 2), '5 × 4 cases · 15 × 12 m', 'sens du tracé indifférent');
+  assert.equal(shapeSize(m, 'room', 2, 2, 6, 5), '5 × 4 cases · 5 × 4 m');
+  assert.equal(shapeSize(m, 'room', 6, 5, 2, 2), '5 × 4 cases · 5 × 4 m', 'sens du tracé indifférent');
   m.scale = 1.5;
   assert.equal(shapeSize(m, 'round', 0, 0, 2, 2), '3 × 3 cases · 4,5 × 4,5 m');
   assert.equal(shapeSize(m, 'corridor', 1, 1, 5, 3), '7 cases · 10,5 m');
@@ -305,7 +305,7 @@ test('plans : formes (salle, salle ronde, couloir, effacement) et dimensions aff
   assert.equal(m.tokens.length, 0); assert.equal(Object.keys(m.cells).length, 16);
   for (const t of TERRAIN_IDS) assert.ok(paint(m, 0, 0, t) || t === TERRAIN_IDS.at(-1) || true);
   const n = normalizeMap({ ...m, scale: -2, cells: { '1,1': 'lava', '2,2': 'acid' } });
-  assert.equal(n.scale, 3); assert.deepEqual(n.cells, { '1,1': 'lava' });
+  assert.equal(n.scale, 1); assert.deepEqual(n.cells, { '1,1': 'lava' });
   assert.equal(new Set([...TERRAIN_IDS, ...SHAPE_IDS, ...SYM_IDS, 'erase', 'pan']).size, TERRAIN_IDS.length + SHAPE_IDS.length + SYM_IDS.length + 2, 'identifiants d’outils uniques');
 });
 
@@ -317,7 +317,7 @@ test('plans : connecteur entre salles', () => {
   assert.equal(applyShape(m, 'link', 3, 2, 10, 2), 1);
   assert.equal(applyShape(m, 'link', 10, 2, 3, 2), 0, 'même lien dans l’autre sens ignoré');
   assert.equal(addLink(m, 5, 5, 5, 5), null, 'extrémités identiques');
-  assert.equal(shapeSize(m, 'link', 3, 2, 10, 2), '7 cases · 21 m');
+  assert.equal(shapeSize(m, 'link', 3, 2, 10, 2), '7 cases · 7 m');
   assert.equal(Object.keys(m.cells).length, 18, 'un connecteur ne crée pas de sol');
   assert.ok(linkAt(m, 10, 2) && !linkAt(m, 6, 2));
   const c = cloneMap(m); assert.equal(c.links.length, 1); assert.notEqual(c.links[0].id, m.links[0].id);

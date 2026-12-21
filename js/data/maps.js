@@ -41,7 +41,7 @@ export const SYMBOL_GROUPS = [
 ];
 export const SYMBOLS = SYMBOL_GROUPS.flatMap((g) => g.symbols);
 export const SYMBOL_IDS = SYMBOLS.map((s) => s.id);
-export const DEFAULT_SCALE = 3; // mètres par case
+export const DEFAULT_SCALE = 1; // mètres par case
 
 export function newMap({ name = 'Nouveau plan', size = '40x30' } = {}) {
   const [cols, rows] = size.split('x').map(Number);

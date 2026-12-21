@@ -317,7 +317,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.evaluate(() => window.scrollTo(0, 0));
     const box = await page.locator('#map-canvas').boundingBox();
     await page.mouse.move(...at(2, 2)); await page.mouse.down(); await page.mouse.move(...at(4, 3)); await page.mouse.move(...at(6, 5));
-    eq(await page.textContent('#map-dim'), 'Salle : 5 × 4 cases · 15 × 12 m', 'dimension affichée pendant le tracé');
+    eq(await page.textContent('#map-dim'), 'Salle : 5 × 4 cases · 5 × 4 m', 'dimension affichée pendant le tracé');
     await page.mouse.up();
     ok(!/Salle/.test(await page.textContent('#map-dim')), 'dimension retirée après le tracé');
     let m = (await db()).maps[0];
@@ -343,7 +343,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.click('[data-tool="link"]');
     await page.evaluate(() => window.scrollTo(0, 0)); const b3 = await page.locator('#map-canvas').boundingBox();
     await page.mouse.move(b3.x + 5 * 24 + 12, b3.y + 3 * 24 + 12); await page.mouse.down(); await page.mouse.move(b3.x + 12 * 24 + 12, b3.y + 3 * 24 + 12, { steps: 2 });
-    eq(await page.textContent('#map-dim'), 'Trait de liaison : 7 cases · 21 m');
+    eq(await page.textContent('#map-dim'), 'Trait de liaison : 7 cases · 7 m');
     await page.mouse.up();
     eq((await db()).maps[0].links.length, 1, 'connecteur enregistré');
     await page.click('[data-tool="portal"]');
