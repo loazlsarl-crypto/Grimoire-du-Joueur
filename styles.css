@@ -258,7 +258,7 @@ fieldset .check { display: flex; }
 .tool { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 2px; min-height: 64px; border-radius: 10px; border: 2px solid var(--line); background: var(--paper); color: var(--ink); font: 600 12px/1.15 var(--sans); cursor: pointer; }
 .tool.on { border-color: var(--gold); background: var(--gold-soft); box-shadow: 0 0 0 1px var(--gold); }
 .tool-ic { width: 28px; height: 28px; border-radius: 4px; }
-.map-scroll { background: #39424b; border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 14px; max-height: 72vh; overflow: auto; }
+.map-scroll { background: #39424b; border: 1px solid var(--line); border-radius: var(--r); margin-bottom: 14px; height: min(72vh, 900px); overscroll-behavior: contain; overflow: auto; }
 #map-canvas { display: block; cursor: crosshair; }
 .map-legend { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 6px; }
 .map-legend li { display: flex; align-items: center; gap: 8px; }
@@ -397,7 +397,7 @@ fieldset .check { display: flex; }
   .map-trace .tool-ic { width: 22px; height: 22px; }
   .map-mods .tool-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
   .map-set { grid-template-columns: minmax(0, 1fr); }
-  .map-scroll { max-height: 60vh; }
+  .map-scroll { height: 60vh; }
   .tbox { width: 40px; height: 40px; }
   .tbl.comps input[type=text] { max-width: none; }
   .dice-btns { grid-template-columns: repeat(4, minmax(0, 1fr)); }

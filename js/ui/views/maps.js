@@ -1,5 +1,5 @@
 // Écran Plans : éditeur de plans de donjon sur grille.
-import { TERRAINS, TERRAIN_IDS, SHAPES, SHAPE_IDS, SYMBOL_GROUPS, paint, eraseAt, placeToken, tokenAt, noteNumbers, shapeCells, shapeSize, applyShape, pushUndo, dropUndo, popUndo, mapGraph, SYMBOLS, SYMBOL_IDS } from '../../data/maps.js';
+import { TERRAINS, TERRAIN_IDS, SHAPES, SHAPE_IDS, SYMBOL_GROUPS, paint, eraseAt, placeToken, tokenAt, noteNumbers, shapeCells, shapeSize, applyShape, pushUndo, dropUndo, popUndo, mapGraph, SYMBOLS, SYMBOL_IDS, mapView, contentBounds, extentLabel } from '../../data/maps.js';
 import { nowIso } from '../../data/model.js';
 import { esc, ico, section } from '../dom.js';
 import { drawMap, drawToolIcon, currentMap, currentTool, cellSize } from '../components/mapcanvas.js';
@@ -54,14 +54,14 @@ export function render(_c, ctx) {
       <div class="map-main">
         <div class="map-status">
           <span class="tag${tool === 'pan' ? '' : ' warn'}" id="map-tool-now">Outil : ${esc(LABELS[tool])}</span>
-          <p class="map-dim" id="map-dim" role="status">${cur.cols} × ${cur.rows} cases · 1 case = ${esc(String(cur.scale).replace('.', ','))} m</p>
+          <p class="map-dim" id="map-dim" role="status">${esc(extentLabel(cur))}</p>
           <button type="button" class="btn small" data-action="map-zoom" data-step="-6" aria-label="Réduire">${ico('minus')}</button>
           <button type="button" class="btn small" data-action="map-zoom" data-step="6" aria-label="Agrandir">${ico('plus')}</button>
           <button type="button" class="btn small" data-action="map-fit">${ico('map')} Vue d’ensemble</button>
           <button type="button" class="btn small" data-action="map-undo" data-place="canvas">${ico('undo')} Annuler</button>
           ${tool === 'pan' ? '' : `<button type="button" class="btn small" data-action="map-tool" data-tool="pan" data-place="canvas">Arrêter de dessiner</button>`}
         </div>
-        <div class="tbl-wrap map-scroll" id="map-scroll"><canvas id="map-canvas" aria-label="Plan ${esc(cur.name)} : ${cur.cols} × ${cur.rows} cases"></canvas></div>
+        <div class="tbl-wrap map-scroll" id="map-scroll"><canvas id="map-canvas" aria-label="Plan ${esc(cur.name)}"></canvas></div>
         ${section('Réglages du plan', `<div class="map-set">
       <div class="fld"><label for="map-name">Nom du plan</label><input id="map-name" type="text" autocomplete="off" data-input="map-name" value="${esc(cur.name)}"></div>
       <div class="fld"><label for="map-scale">Échelle (mètres par case)</label><input id="map-scale" type="text" inputmode="decimal" autocomplete="off" data-input="map-scale" value="${esc(String(cur.scale).replace('.', ','))}"></div>
@@ -94,10 +94,15 @@ export function mount(root, ctx) {
   const stacks = (ctx.ui.mapUndo ||= {});
   const tool = currentTool(ctx);
   const cell = cellSize(ctx);
-  const redraw = (preview) => drawMap(canvas, m, cell, { preview });
+  // zone affichée : le dessin et une large marge libre (au moins une demi-fenêtre de chaque côté),
+  // recalculée après chaque tracé : le plan s'agrandit dans toutes les directions, sans limite.
+  const box = root.querySelector('#map-scroll');
+  const fitCols = Math.ceil(box.clientWidth / cell), fitRows = Math.ceil((box.clientHeight || window.innerHeight * 0.6) / cell);
+  const view = mapView(m, { margin: Math.max(8, Math.ceil(fitCols / 2), Math.ceil(fitRows / 2)), minCols: fitCols, minRows: fitRows });
+  const redraw = (preview) => drawMap(canvas, m, cell, { view, preview });
   const changed = () => { m.updatedAt = nowIso(); ctx.save(); };
-  const pos = (e) => { const r = canvas.getBoundingClientRect(); return { x: Math.floor((e.clientX - r.left) / cell), y: Math.floor((e.clientY - r.top) / cell) }; };
-  const clamp = (p) => ({ x: Math.max(0, Math.min(m.cols - 1, p.x)), y: Math.max(0, Math.min(m.rows - 1, p.y)) });
+  const pos = (e) => { const r = canvas.getBoundingClientRect(); return { x: view.x + Math.floor((e.clientX - r.left) / cell), y: view.y + Math.floor((e.clientY - r.top) / cell) }; };
+  const clamp = (p) => ({ x: Math.max(view.x, Math.min(view.x + view.cols - 1, p.x)), y: Math.max(view.y, Math.min(view.y + view.rows - 1, p.y)) });
   const brush = (p) => (tool === 'erase' ? !!eraseAt(m, p.x, p.y) : paint(m, p.x, p.y, tool));
   const dim = root.querySelector('#map-dim'); const dimIdle = dim.textContent;
   // forme en cours : aperçu sur le plan et dimension au-dessus
@@ -110,6 +115,15 @@ export function mount(root, ctx) {
   root.querySelectorAll('canvas.tool-ic').forEach(drawToolIcon);
   canvas.style.touchAction = tool === 'pan' ? 'auto' : 'none';
   redraw();
+  // position de lecture gardée en cases (centre de la fenêtre) : stable quand le plan s'agrandit ou au zoom
+  const saved = ctx.ui.mapCenter?.[m.id];
+  const b = contentBounds(m);
+  const center = saved || (b ? { x: (b.x0 + b.x1 + 1) / 2, y: (b.y0 + b.y1 + 1) / 2 } : { x: view.x + view.cols / 2, y: view.y + view.rows / 2 });
+  box.scrollLeft = (center.x - view.x) * cell - box.clientWidth / 2;
+  box.scrollTop = (center.y - view.y) * cell - box.clientHeight / 2;
+  box.onscroll = () => {
+    (ctx.ui.mapCenter ||= {})[m.id] = { x: view.x + (box.scrollLeft + box.clientWidth / 2) / cell, y: view.y + (box.scrollTop + box.clientHeight / 2) / cell };
+  };
 
   let drag = null;
   // outil « Déplacer » : toucher un connecteur ouvre le plan de destination

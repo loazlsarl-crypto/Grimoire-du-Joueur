@@ -187,7 +187,9 @@ test('plans : salle, symboles, gomme, repères numérotés, normalisation', () =
   const m = newMap({ size: '30x20' });
   assert.equal(fillRect(m, 2, 2, 5, 4), 12);
   assert.equal(fillRect(m, 5, 4, 2, 2), 0, 'déjà peint');
-  assert.equal(paint(m, 99, 0, 'floor'), false, 'hors plan');
+  assert.equal(paint(m, 99, -40, 'floor'), true, 'pas de bord : on peint partout, coordonnées négatives comprises');
+  assert.equal(paint(m, 99999, 0, 'floor'), false, 'seule une borne de sécurité limite');
+  delete m.cells['99,-40'];
   const d = placeToken(m, 2, 3, 'door');
   assert.equal(tokenAt(m, 2, 3).id, d.id);
   placeToken(m, 2, 3, 'trap');
@@ -199,8 +201,9 @@ test('plans : salle, symboles, gomme, repères numérotés, normalisation', () =
   assert.equal(eraseAt(m, 3, 3), 'token');
   assert.equal(eraseAt(m, 3, 3), 'cell');
   assert.equal(eraseAt(m, 3, 3), null);
-  const n = normalizeMap({ cols: 10, rows: 10, cells: { '1,1': 'floor', '50,1': 'floor', bad: 'x', '2,2': '<b>' }, tokens: [{ x: 1, y: 1, k: 'door' }, { x: 1, y: 1, k: 'trap' }, { x: 1, y: 2, k: 'evil' }] });
-  assert.deepEqual(Object.keys(n.cells), ['1,1']);
+  const n = normalizeMap({ cols: 10, rows: 10, cells: { '1,1': 'floor', '-50,1': 'floor', '99999,1': 'floor', bad: 'x', '2,2': '<b>' }, tokens: [{ x: 1, y: 1, k: 'door' }, { x: 1, y: 1, k: 'trap' }, { x: 1, y: 2, k: 'evil' }] });
+  assert.deepEqual(Object.keys(n.cells), ['1,1', '-50,1'], 'anciennes tailles ignorées, coordonnées libres');
+  assert.ok(!('cols' in n) && !('rows' in n), 'plus de taille fixe');
   assert.equal(n.tokens.length, 1);
   const c = cloneMap(m);
   assert.notEqual(c.id, m.id); assert.deepEqual(c.cells, m.cells);
@@ -299,7 +302,8 @@ test('plans : formes (salle, salle ronde, couloir, effacement) et dimensions aff
   const round = shapeCells(m, 'round', 10, 10, 16, 16);
   assert.ok(round.length < 49 && round.length > 25, 'les coins sont retirés');
   assert.ok(!round.some(([x, y]) => x === 10 && y === 10) && round.some(([x, y]) => x === 13 && y === 10));
-  assert.equal(shapeCells(m, 'room', 28, 18, 40, 40).length, 4, 'limité au plan');
+  assert.equal(shapeCells(m, 'room', 28, 18, 40, 40).length, 13 * 23, 'aucune limite de taille');
+  assert.equal(shapeCells(m, 'room', -3, -2, -1, -1).length, 6, 'tracé possible à gauche et au-dessus de l’origine');
   placeToken(m, 3, 3, 'altar');
   assert.equal(applyShape(m, 'wipe', 2, 2, 3, 3), 5, '4 cases + 1 symbole');
   assert.equal(m.tokens.length, 0); assert.equal(Object.keys(m.cells).length, 16);
@@ -321,7 +325,7 @@ test('plans : connecteur entre salles', () => {
   assert.equal(Object.keys(m.cells).length, 18, 'un connecteur ne crée pas de sol');
   assert.ok(linkAt(m, 10, 2) && !linkAt(m, 6, 2));
   const c = cloneMap(m); assert.equal(c.links.length, 1); assert.notEqual(c.links[0].id, m.links[0].id);
-  assert.equal(normalizeMap({ ...m, links: [...m.links, { x0: 1, y0: 1, x1: 99, y1: 1 }, null] }).links.length, 1);
+  assert.equal(normalizeMap({ ...m, links: [...m.links, { x0: 1, y0: 1, x1: 99999, y1: 1 }, null] }).links.length, 1);
   const stacks = {}; pushUndo(stacks, m);
   assert.equal(eraseAt(m, 3, 2), 'link'); assert.equal(m.links.length, 0);
   assert.ok(popUndo(stacks, m)); assert.equal(m.links.length, 1);
@@ -344,4 +348,22 @@ test('plans : connecteur d’une porte vers un autre plan, vue globale', () => {
   assert.ok(!('to' in n.tokens.find((t) => t.k === 'note')));
   unlinkMap([a], b.id);
   assert.equal(p1.to, '', 'plan supprimé : connecteur à relier'); assert.equal(p2.to, '');
+});
+
+import { contentBounds, mapView, extentLabel } from '../js/data/maps.js';
+
+test('plans : sans taille fixe, la zone dessinée délimite le plan', () => {
+  const m = newMap();
+  assert.ok(!('cols' in m) && !('rows' in m));
+  assert.equal(contentBounds(m), null);
+  assert.equal(extentLabel(m), 'Plan vide, sans limite de taille · 1 case = 1 m');
+  assert.deepEqual(mapView(m, { minCols: 10, minRows: 6 }), { x: -5, y: -3, cols: 10, rows: 6 });
+  applyShape(m, 'room', 2, 2, 6, 5);
+  placeToken(m, -4, 3, 'door');
+  addLink(m, 6, 5, 20, 9);
+  assert.deepEqual(contentBounds(m), { x0: -4, y0: 2, x1: 20, y1: 9 });
+  m.scale = 1.5;
+  assert.equal(extentLabel(m), 'Étendue 25 × 8 cases (37,5 × 12 m) · 1 case = 1,5 m');
+  assert.deepEqual(mapView(m, { margin: 2 }), { x: -6, y: 0, cols: 29, rows: 12 }, 'dessin + marge');
+  assert.deepEqual(mapView(m, { margin: 2, minCols: 40, minRows: 20 }), { x: -11, y: -4, cols: 40, rows: 20 }, 'complété et centré');
 });

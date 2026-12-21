@@ -1,7 +1,9 @@
 // Plans de donjon : modèle et opérations pures (testables sous Node).
 import { uid, nowIso } from './model.js';
 
-export const MAP_SIZES = [['30x20', 'Petit (30 × 20)'], ['40x30', 'Moyen (40 × 30)'], ['60x40', 'Grand (60 × 40)']];
+// Un plan n'a pas de taille fixe : la zone dessinée (sols, salles, symboles) le délimite.
+// Seule une borne de sécurité évite des coordonnées absurdes.
+export const MAP_LIMIT = 5000;
 
 // Terrains peints case par case. Une case sans terrain est de la roche pleine.
 export const TERRAINS = [
@@ -43,19 +45,17 @@ export const SYMBOLS = SYMBOL_GROUPS.flatMap((g) => g.symbols);
 export const SYMBOL_IDS = SYMBOLS.map((s) => s.id);
 export const DEFAULT_SCALE = 1; // mètres par case
 
-export function newMap({ name = 'Nouveau plan', size = '40x30' } = {}) {
-  const [cols, rows] = size.split('x').map(Number);
+export function newMap({ name = 'Nouveau plan' } = {}) {
   const t = nowIso();
-  return { id: uid(), name, cols, rows, cells: {}, tokens: [], links: [], notes: '', scale: DEFAULT_SCALE, createdAt: t, updatedAt: t };
+  return { id: uid(), name, cells: {}, tokens: [], links: [], notes: '', scale: DEFAULT_SCALE, createdAt: t, updatedAt: t };
 }
 
 export function normalizeMap(raw) {
   const m = raw && typeof raw === 'object' ? raw : {};
-  const clamp = (v, d) => (Number.isInteger(v) && v >= 5 && v <= 120 ? v : d);
   const out = {
     id: typeof m.id === 'string' && m.id ? m.id : uid(),
     name: typeof m.name === 'string' ? m.name : 'Plan',
-    cols: clamp(m.cols, 40), rows: clamp(m.rows, 30), cells: {}, tokens: [], links: [],
+    cells: {}, tokens: [], links: [],
     notes: typeof m.notes === 'string' ? m.notes : '',
     scale: typeof m.scale === 'number' && m.scale > 0 && m.scale <= 1000 ? m.scale : DEFAULT_SCALE,
     createdAt: typeof m.createdAt === 'string' ? m.createdAt : nowIso(),
@@ -63,16 +63,16 @@ export function normalizeMap(raw) {
   };
   if (m.cells && typeof m.cells === 'object') {
     for (const [k, v] of Object.entries(m.cells)) {
-      if (/^\d+,\d+$/.test(k) && TERRAIN_IDS.includes(v)) { const [x, y] = k.split(',').map(Number); if (x < out.cols && y < out.rows) out.cells[k] = v; }
+      if (/^-?\d+,-?\d+$/.test(k) && TERRAIN_IDS.includes(v)) { const [x, y] = k.split(',').map(Number); if (inside(out, x, y)) out.cells[x + ',' + y] = v; }
     }
   }
-  const int = (v, max) => Number.isInteger(v) && v >= 0 && v < max;
+  const int = (v) => Number.isInteger(v) && Math.abs(v) <= MAP_LIMIT;
   for (const l of Array.isArray(m.links) ? m.links : []) {
-    if (l && int(l.x0, out.cols) && int(l.x1, out.cols) && int(l.y0, out.rows) && int(l.y1, out.rows) && (l.x0 !== l.x1 || l.y0 !== l.y1)) out.links.push({ id: typeof l.id === 'string' && l.id ? l.id : uid(), x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1 });
+    if (l && int(l.x0) && int(l.x1) && int(l.y0) && int(l.y1) && (l.x0 !== l.x1 || l.y0 !== l.y1)) out.links.push({ id: typeof l.id === 'string' && l.id ? l.id : uid(), x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1 });
   }
   const seen = new Set();
   for (const t of Array.isArray(m.tokens) ? m.tokens : []) {
-    if (!t || !SYMBOL_IDS.includes(t.k) || !Number.isInteger(t.x) || !Number.isInteger(t.y) || t.x < 0 || t.y < 0 || t.x >= out.cols || t.y >= out.rows) continue;
+    if (!t || !SYMBOL_IDS.includes(t.k) || !int(t.x) || !int(t.y)) continue;
     const key = t.x + ',' + t.y;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -82,7 +82,7 @@ export function normalizeMap(raw) {
 }
 
 const key = (x, y) => x + ',' + y;
-export const inside = (m, x, y) => x >= 0 && y >= 0 && x < m.cols && y < m.rows;
+export const inside = (_m, x, y) => Number.isInteger(x) && Number.isInteger(y) && Math.abs(x) <= MAP_LIMIT && Math.abs(y) <= MAP_LIMIT;
 export const cellAt = (m, x, y) => m.cells[key(x, y)] || null;
 export const tokenAt = (m, x, y) => m.tokens.find((t) => t.x === x && t.y === y) || null;
 
@@ -169,7 +169,7 @@ export function popUndo(stacks, m) {
   return true;
 }
 
-// Cases couvertes par une forme tracée de (x0, y0) à (x1, y1), limitées au plan.
+// Cases couvertes par une forme tracée de (x0, y0) à (x1, y1).
 export function shapeCells(m, shape, x0, y0, x1, y1) {
   const out = [];
   const add = (x, y) => { if (inside(m, x, y)) out.push([x, y]); };
@@ -232,4 +232,38 @@ export function mapGraph(maps) {
 // Retire les destinations qui pointent vers un plan supprimé.
 export function unlinkMap(maps, id) {
   for (const m of maps) for (const t of m.tokens) if (t.k === 'portal' && t.to === id) t.to = '';
+}
+
+// Étendue du dessin (sols, symboles, traits) : { x0, y0, x1, y1 }, ou null si le plan est vide.
+export function contentBounds(m) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (x, y) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; };
+  for (const k of Object.keys(m.cells)) { const [x, y] = k.split(',').map(Number); add(x, y); }
+  for (const t of m.tokens) add(t.x, t.y);
+  for (const l of m.links) { add(l.x0, l.y0); add(l.x1, l.y1); }
+  return x0 === Infinity ? null : { x0, y0, x1, y1 };
+}
+
+// Zone affichée : le dessin entouré d'une marge libre, au moins minCols × minRows, centrée sur le dessin.
+export function mapView(m, { margin = 1, minCols = 1, minRows = 1 } = {}) {
+  const b = contentBounds(m) || { x0: 0, y0: 0, x1: -1, y1: -1 };
+  const grow = (lo, hi, min) => {
+    let a = lo - margin, z = hi + margin;
+    const missing = min - (z - a + 1);
+    if (missing > 0) { a -= Math.floor(missing / 2); z += Math.ceil(missing / 2); }
+    return [a, z];
+  };
+  const [x0, x1] = grow(b.x0, b.x1, minCols), [y0, y1] = grow(b.y0, b.y1, minRows);
+  return { x: x0, y: y0, cols: x1 - x0 + 1, rows: y1 - y0 + 1 };
+}
+
+// Texte d'étendue : « Étendue 12 × 8 cases (12 × 8 m) · 1 case = 1 m ».
+export function extentLabel(m) {
+  const sc = m.scale || DEFAULT_SCALE;
+  const mt = (n) => String(Math.round(n * sc * 10) / 10).replace('.', ',');
+  const each = `1 case = ${String(sc).replace('.', ',')} m`;
+  const b = contentBounds(m);
+  if (!b) return `Plan vide, sans limite de taille · ${each}`;
+  const w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1;
+  return `Étendue ${w} × ${h} cases (${mt(w)} × ${mt(h)} m) · ${each}`;
 }

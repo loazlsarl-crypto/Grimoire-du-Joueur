@@ -1,5 +1,5 @@
 // Plans de donjon : gestion des plans, outils, annulation, export PNG et impression.
-import { MAP_SIZES, newMap, cloneMap, noteNumbers, mapGraph, unlinkMap, pushUndo, popUndo } from '../data/maps.js';
+import { newMap, cloneMap, noteNumbers, mapGraph, unlinkMap, pushUndo, popUndo, contentBounds, extentLabel } from '../data/maps.js';
 import { nowIso } from '../data/model.js';
 import { openDialog, confirmDialog, toast } from '../ui/dialogs.js';
 import { buildMapPrint } from '../ui/print.js';
@@ -20,8 +20,8 @@ export const actions = {
   async 'map-new'(_b, ctx) {
     const v = await openDialog({ title: 'Nouveau plan',
       body: `<div class="fld"><label for="nm-name">Nom</label><input id="nm-name" type="text" autocomplete="off" value="Niveau ${ctx.db.maps.length + 1}"></div>
-        <div class="fld"><label for="nm-size">Taille</label><select id="nm-size">${MAP_SIZES.map(([id, l], i) => `<option value="${id}"${i === 1 ? ' selected' : ''}>${l}</option>`).join('')}</select></div>`,
-      buttons: [{ label: 'Annuler', value: null }, { label: 'Créer', cls: 'primary', value: (w) => ({ name: w.querySelector('#nm-name').value.trim() || 'Plan', size: w.querySelector('#nm-size').value }) }] });
+        <p class="hint">Le plan n’a pas de taille fixe : il s’agrandit au fur et à mesure que vous tracez sols et salles.</p>`,
+      buttons: [{ label: 'Annuler', value: null }, { label: 'Créer', cls: 'primary', value: (w) => ({ name: w.querySelector('#nm-name').value.trim() || 'Plan' }) }] });
     if (!v) return;
     const m = newMap(v);
     ctx.db.maps.push(m);
@@ -38,12 +38,16 @@ export const actions = {
 
   'map-zoom'(b, ctx) { ctx.ui.mapCell = Math.max(6, Math.min(48, cellSize(ctx) + Number(b.dataset.step))); ctx.render(); },
 
-  // vue d'ensemble : le plan entier tient dans la zone visible
+  // vue d'ensemble : tout le dessin tient dans la zone visible, centré
   'map-fit'(_b, ctx) {
     const m = currentMap(ctx); const box = document.getElementById('map-scroll');
     if (!m || !box) return;
-    const fit = Math.floor(Math.min((box.clientWidth - 2) / m.cols, (window.innerHeight * 0.7) / m.rows));
+    const b = contentBounds(m);
+    if (!b) { toast('Le plan est vide : tracez une salle pour commencer.'); return; }
+    const cols = b.x1 - b.x0 + 3, rows = b.y1 - b.y0 + 3; // une case de marge autour
+    const fit = Math.floor(Math.min((box.clientWidth - 2) / cols, (box.clientHeight - 2) / rows));
     ctx.ui.mapCell = Math.max(6, Math.min(48, fit));
+    (ctx.ui.mapCenter ||= {})[m.id] = { x: (b.x0 + b.x1 + 1) / 2, y: (b.y0 + b.y1 + 1) / 2 };
     ctx.render();
   },
 
@@ -104,7 +108,7 @@ export const changes = {
     const t = m.tokens.find((x) => x.id === el.dataset.portal);
     if (!t) return;
     if (el.value === '+') {
-      const target = newMap({ name: `Niveau ${ctx.db.maps.length + 1}`, size: `${m.cols}x${m.rows}` });
+      const target = newMap({ name: `Niveau ${ctx.db.maps.length + 1}` });
       target.scale = m.scale;
       ctx.db.maps.push(target);
       t.to = target.id;
@@ -131,7 +135,7 @@ export const inputs = {
     if (!ok) return;
     m.scale = v;
     const dim = document.getElementById('map-dim');
-    if (dim) dim.textContent = `${m.cols} × ${m.rows} cases · 1 case = ${String(v).replace('.', ',')} m`;
+    if (dim) dim.textContent = extentLabel(m);
     changed(ctx, m);
   },
   'map-notes'(el, ctx) { const m = currentMap(ctx); m.notes = el.value; changed(ctx, m); },

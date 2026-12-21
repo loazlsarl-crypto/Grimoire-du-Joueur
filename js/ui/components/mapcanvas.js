@@ -1,5 +1,5 @@
 // Dessin d'un plan de donjon sur un canvas (écran Plans, export PNG, impression).
-import { cellAt, noteNumbers, portalLetters, TERRAINS } from '../../data/maps.js';
+import { cellAt, noteNumbers, portalLetters, mapView, TERRAINS } from '../../data/maps.js';
 
 const INK = '#1d2329', ROCK = '#39424b', FLOOR = '#f6f0e2', GRID = '#cfc5b0', GOLD = '#b8862e', RED = '#a3382e', WOOD = '#a9793f';
 const COLOR = Object.fromEntries(TERRAINS.map((t) => [t.id, t.color]));
@@ -91,9 +91,9 @@ export function drawToolIcon(cv) {
 function drawPreview(g, p, cell, W, H) {
   const wipe = p.shape === 'wipe';
   g.fillStyle = wipe ? 'rgba(163,56,46,.4)' : 'rgba(212,166,86,.45)';
-  let ax = Infinity, ay = Infinity, bx = -1, by = -1;
+  let ax = Infinity, ay = Infinity, bx = -Infinity, by = -Infinity;
   for (const [x, y] of p.cells) { g.fillRect(x * cell, y * cell, cell, cell); ax = Math.min(ax, x); ay = Math.min(ay, y); bx = Math.max(bx, x); by = Math.max(by, y); }
-  if (bx < 0) return;
+  if (bx === -Infinity) return;
   if (p.shape === 'link' && p.cells.length === 2) { const [a, b] = p.cells; drawLink(g, (a[0] + 0.5) * cell, (a[1] + 0.5) * cell, (b[0] + 0.5) * cell, (b[1] + 0.5) * cell, cell * 0.3); }
   g.strokeStyle = wipe ? RED : GOLD; g.lineWidth = 2; g.setLineDash([6, 4]);
   g.strokeRect(ax * cell, ay * cell, (bx - ax + 1) * cell, (by - ay + 1) * cell); g.setLineDash([]);
@@ -107,17 +107,22 @@ function drawPreview(g, p, cell, W, H) {
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(p.label, lx + tw / 2, ly + th / 2 + 1);
 }
 
+// view : zone affichée { x, y, cols, rows } en cases (par défaut le dessin et une case de marge).
 // preview : { shape, cells: [[x, y]…], label }
-export function drawMap(canvas, m, cell, { preview = null, scale = window.devicePixelRatio || 1 } = {}) {
-  const W = m.cols * cell, H = m.rows * cell;
+export function drawMap(canvas, m, cell, { view = mapView(m, { minCols: 8, minRows: 6 }), preview = null, scale = window.devicePixelRatio || 1 } = {}) {
+  const W = view.cols * cell, H = view.rows * cell;
+  // un très grand plan reste dessinable : la finesse baisse avant la limite des navigateurs
+  scale = Math.max(0.1, Math.min(scale, 16000 / W, 16000 / H, Math.sqrt(1.2e8 / (W * H))));
   canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale);
   canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  canvas.dataset.x0 = view.x; canvas.dataset.y0 = view.y; canvas.dataset.cell = cell;
   const g = canvas.getContext('2d');
   g.setTransform(scale, 0, 0, scale, 0, 0);
   // roche pleine, hachurée
   g.fillStyle = ROCK; g.fillRect(0, 0, W, H);
   g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 1;
   g.beginPath(); for (let i = -H; i < W; i += 8) { g.moveTo(i, 0); g.lineTo(i + H, H); } g.stroke();
+  g.setTransform(scale, 0, 0, scale, -view.x * cell * scale, -view.y * cell * scale); // coordonnées du plan
   // terrains
   for (const [k, v] of Object.entries(m.cells)) {
     const [x, y] = k.split(',').map(Number);
@@ -138,7 +143,8 @@ export function drawMap(canvas, m, cell, { preview = null, scale = window.device
   for (const l of m.links) drawLink(g, (l.x0 + 0.5) * cell, (l.y0 + 0.5) * cell, (l.x1 + 0.5) * cell, (l.y1 + 0.5) * cell, cell * 0.3);
   const nums = noteNumbers(m), letters = portalLetters(m);
   for (const t of m.tokens) drawSymbol(g, t.k, t.x * cell + cell / 2, t.y * cell + cell / 2, cell, nums.get(t.id) ?? letters.get(t.id), m, t.x, t.y);
-  if (preview) drawPreview(g, preview, cell, W, H);
+  g.setTransform(scale, 0, 0, scale, 0, 0);
+  if (preview) drawPreview(g, { ...preview, cells: preview.cells.map(([x, y]) => [x - view.x, y - view.y]) }, cell, W, H);
 }
 
 // État de l'éditeur, lu dans ctx.ui (partagé entre l'écran et les actions des plans).
