@@ -2,17 +2,81 @@
 // Aucune dépendance au DOM : testable sous Node.
 
 import { ALL_TALENTS, COMPETENCES, EQUIP_SLOTS, BACKGROUND_FIELDS, COMPANION_FIELDS } from './catalog.js';
+import { isSource } from './rulebook.js';
 
 export const SCHEMA_VERSION = 1;
 export const APP_ID = 'grimoire-du-joueur';
 
+// group : grande famille (guerrier, voleur, mage, clerc) qui sert aux talents réservés ;
+// magic : modules de magie de la classe (« mage » = profane, « cleric » = divine), le premier est
+// le principal ; caster : lance des sorts dès le niveau 1 (sinon seulement à haut niveau).
 export const CLASSES = [
-  { id: 'warrior', label: 'Guerrier' },
-  { id: 'thief', label: 'Voleur' },
-  { id: 'mage', label: 'Mage' },
-  { id: 'cleric', label: 'Clerc' },
+  { id: 'warrior', label: 'Guerrier', group: 'warrior', magic: [] },
+  { id: 'paladin', label: 'Paladin', group: 'warrior', magic: ['cleric'] },
+  { id: 'ranger', label: 'Rôdeur', group: 'warrior', magic: ['cleric', 'mage'] },
+  { id: 'thief', label: 'Voleur', group: 'thief', magic: [] },
+  { id: 'assassin', label: 'Assassin', group: 'thief', magic: [] },
+  { id: 'mage', label: 'Mage', group: 'mage', magic: ['mage'], caster: true },
+  { id: 'illusionist', label: 'Illusionniste', group: 'mage', magic: ['mage'], caster: true },
+  { id: 'cleric', label: 'Clerc', group: 'cleric', magic: ['cleric'], caster: true },
+  { id: 'druid', label: 'Druide', group: 'cleric', magic: ['cleric'], caster: true },
 ];
-export const classLabel = (id) => CLASSES.find((c) => c.id === id)?.label ?? '—';
+const classOf = (id) => CLASSES.find((c) => c.id === id);
+export const classLabel = (id) => classOf(id)?.label ?? '—';
+export const classGroup = (id) => classOf(id)?.group ?? id;
+export const classMagic = (id) => classOf(id)?.magic ?? [];
+export const isCaster = (id) => !!classOf(id)?.caster;
+// « du guerrier », « de l’illusionniste »
+export const ofClass = (id) => { const l = classLabel(id).toLowerCase(); return /^[aeiouyhéèêâ]/.test(l) ? `de l’${l}` : `du ${l}`; };
+
+// Libellés d'un module de magie selon la classe : prières (clerc, paladin) ou sorts (mage, druide…).
+export function magicWords(cls, key) {
+  if (key === 'mage') return { tables: 'Tableaux de sorts', add: 'Ajouter au grimoire', addRow: 'Ajouter un sort au grimoire', name: 'Nom du sort', school: 'École',
+    book: 'Grimoire – sorts connus', prep: 'Sorts mémorisés / préparés', play: 'Sorts préparés', rest: 'Dernier repos', page: 'Mage' };
+  if (cls === 'druid' || cls === 'ranger') return { tables: 'Tableaux de sorts', add: 'Ajouter aux sorts', addRow: 'Ajouter un sort', name: 'Nom du sort', school: 'Sphère',
+    book: 'Sorts de druide connus', prep: 'Sorts de druide préparés', play: 'Sorts de druide préparés', rest: 'Dernière méditation', page: 'Druide' };
+  return { tables: 'Tableaux de prières', add: 'Ajouter aux prières', addRow: 'Ajouter une prière', name: 'Nom de la prière', school: 'Sphère',
+    book: 'Liste personnelle de prières', prep: 'Prières préparées', play: 'Prières préparées', rest: 'Dernière prière', page: 'Clerc' };
+}
+
+// Aptitudes propres aux classes ajoutées (paladin, rôdeur, druide, assassin) : libellés seulement,
+// les valeurs sont celles des règles du MJ. [clé, libellé, 'area' pour un texte long]
+export const CLASS_POWERS = {
+  paladin: { title: 'Pouvoirs du paladin', fields: [
+    ['detectEvil', 'Détection du mal (portée, fréquence)'],
+    ['layOnHands', 'Imposition des mains (PV par jour)'],
+    ['cureDisease', 'Guérison des maladies (fois par semaine)'],
+    ['aura', 'Aura de protection contre le mal'],
+    ['saves', 'Immunités et bonus aux jets de protection'],
+    ['turning', 'Renvoi des morts-vivants (comme un clerc de niveau…)'],
+    ['warhorse', 'Destrier (nom, caractéristiques)', 'area'],
+    ['code', 'Code de conduite, dîme, limites (objets magiques, compagnons)', 'area'],
+  ] },
+  ranger: { title: 'Aptitudes du rôdeur', fields: [
+    ['tracking', 'Pistage (chances)'],
+    ['surprise', 'Surprise (surprendre / être surpris)'],
+    ['giantDmg', 'Bonus de dégâts contre les géants et humanoïdes'],
+    ['spellsFrom', 'Sorts à partir du niveau…'],
+    ['followers', 'Suivants et compagnons', 'area'],
+    ['code', 'Restrictions (alignement, groupe, possessions)', 'area'],
+  ] },
+  druid: { title: 'Pouvoirs du druide', fields: [
+    ['identify', 'Identification (plantes, animaux, eau pure)'],
+    ['passage', 'Passage sans trace dans la végétation'],
+    ['saves', 'Bonus aux jets de protection (feu, foudre…)'],
+    ['shapechange', 'Changement de forme (formes, fois par jour)'],
+    ['charm', 'Immunité aux charmes des créatures sylvestres'],
+    ['rank', 'Rang dans la hiérarchie druidique'],
+    ['grove', 'Bosquet sacré, cercle, obligations', 'area'],
+  ] },
+  assassin: { title: 'Aptitudes de l’assassin', fields: [
+    ['assassinate', 'Assassinat : chances selon le niveau de la cible', 'area'],
+    ['disguise', 'Déguisement (chances d’être démasqué)'],
+    ['languages', 'Langues d’alignement / langues supplémentaires'],
+    ['thiefLevel', 'Talents de voleur comme un voleur de niveau…'],
+    ['guild', 'Guilde, rang, contrats en cours', 'area'],
+  ] },
+};
 
 export const ATTRIBUTES = [
   { id: 'str', short: 'FOR', label: 'Force', fields: [
@@ -115,6 +179,7 @@ export function newClassData() {
     },
     mage: { school: '', forbidden: '', learnChance: '', maxPerLevel: '', study: '', ...newMagic(9) },
     cleric: { deity: '', holySymbol: '', spheres: [], turning: [], duties: '', ...newMagic(7) },
+    ...Object.fromEntries(Object.entries(CLASS_POWERS).map(([k, p]) => [k, Object.fromEntries(p.fields.map(([f]) => [f, '']))])),
   };
 }
 
@@ -126,6 +191,7 @@ export function newCharacter({ name = '', cls = 'warrior', player = '', campaign
     identity: {
       name, player, campaign, portraitId: null, race: '', cls, level: null, alignment: '', deity: '', origin: '',
       age: '', sex: '', height: '', weight: '', eyes: '', hair: '', xp: null, xpNext: null, hitDie: '', speed: '',
+      rules: 'book', // tableaux proposés dans les listes de choix : 'book' (livre de la table) ou 'osric'
     },
     attributes,
     adjustments: { exceptionalStr: '', encumbranceLimit: '', xpBonus: '', particularities: '' },
@@ -248,6 +314,7 @@ export function normalizeCharacter(raw) {
   const c = fillDefaults(isObj(raw) ? raw : {}, newCharacter());
   if (typeof c.id !== 'string' || !c.id) c.id = uid();
   if (!CLASSES.some((k) => k.id === c.identity.cls)) c.identity.cls = 'warrior';
+  if (!isSource(c.identity.rules)) c.identity.rules = 'book';
   for (const p of LIST_PATHS) {
     const v = getPath(c, p);
     if (Array.isArray(v)) setPath(c, p, ensureIds(v));

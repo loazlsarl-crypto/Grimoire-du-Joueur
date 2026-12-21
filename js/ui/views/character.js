@@ -1,5 +1,6 @@
 // Écran Personnage : identité, portrait, caractéristiques et ajustements.
 import { ATTRIBUTES, CLASSES } from '../../data/model.js';
+import { SOURCES } from '../../data/rulebook.js';
 import { ALIGNMENTS, ALIGNMENT_ABBR, BACKGROUND_FIELDS, COMPANION_FIELDS } from '../../data/catalog.js';
 import { langChips } from '../components/languages.js';
 
@@ -23,6 +24,7 @@ export function render(c, ctx) {
         ${field(P + 'level', id.level, { label: 'Niveau', kind: 'num', min: 0 })}
         ${field(P + 'deity', id.deity, { label: 'Divinité' })}
         ${field(P + 'origin', id.origin, { label: 'Origine / région' })}
+        ${field(P + 'rules', id.rules, { label: 'Tableaux proposés (armes, sorts)', kind: 'select', options: SOURCES.map((x) => [x.id, x.id === 'osric' ? 'OSRIC 2.2' : x.label]) })}
       </div>
       <div class="portrait-box">
         <div class="portrait">${portrait ? `<img src="${esc(portrait)}" alt="Portrait de ${esc(id.name || 'personnage')}">` : `<span>Portrait / symbole</span>`}</div>

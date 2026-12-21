@@ -1,7 +1,7 @@
 // Magie (mage et clerc) : préparation, lancer, récupération, choix dans les tableaux de sorts.
-import { newSpell, uid } from '../data/model.js';
+import { newSpell, uid, magicWords } from '../data/model.js';
 import { UNDEAD_TYPES } from '../data/catalog.js';
-import { spellGroups } from '../data/rulebook.js';
+import { SOURCES, spellGroups } from '../data/rulebook.js';
 import { prepareSpell, wouldExceedSlots, canCast, isEmpty } from '../rules/calc.js';
 import { confirmDialog, toast } from '../ui/dialogs.js';
 import { pickDialog } from '../ui/components/picker.js';
@@ -76,10 +76,13 @@ export const actions = {
   async 'pick-spell'(b, ctx) {
     const { c, key, m } = target(b, ctx);
     const have = new Set(m.spells.map((s) => (s.name || '').trim().toLowerCase()));
-    const sel = await pickDialog({ title: key === 'mage' ? 'Tableaux de sorts' : 'Tableaux de prières', addLabel: key === 'mage' ? 'Ajouter au grimoire' : 'Ajouter aux prières',
+    const w = magicWords(c.identity.cls, key);
+    const sel = await pickDialog({ title: w.tables, addLabel: w.add,
       hint: 'Seuls le nom et le niveau sont repris ; portée, durée et effets restent à noter d’après le livre.',
-      groups: spellGroups(key).map((g) => ({ ...g, items: g.items.map((s) => ({ ...s, taken: have.has(s.name.toLowerCase()) })) })) });
+      sources: SOURCES, source: c.identity.rules,
+      groups: spellGroups(key, { source: '', cls: c.identity.cls }).map((g) => ({ ...g, items: g.items.map((s) => ({ ...s, taken: have.has(s.name.toLowerCase()) })) })) });
     if (!sel) return;
+    c.identity.rules = sel[0].group.source;
     const maxLevel = m.slots.length;
     for (const { item } of sel) m.spells.push(newSpell({ name: item.name, level: item.level && item.level <= maxLevel ? item.level : null, ref: item.ref, notes: item.note || '' }));
     ctx.touch(c); ctx.render();

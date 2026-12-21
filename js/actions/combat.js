@@ -1,6 +1,6 @@
 // Combat : points de vie, munitions, rounds, choix d'une arme dans les tableaux du livre.
 import { ROW_FACTORIES } from '../data/model.js';
-import { WEAPON_GROUPS, weaponFromTable } from '../data/rulebook.js';
+import { SOURCES, weaponGroups, weaponFromTable } from '../data/rulebook.js';
 import { parseNum, applyHp, nextRound, isEmpty } from '../rules/calc.js';
 import { askNumber, toast } from '../ui/dialogs.js';
 import { pickDialog } from '../ui/components/picker.js';
@@ -53,10 +53,13 @@ export const actions = {
   async 'pick-weapon'(_b, ctx) {
     const c = ctx.c;
     const sel = await pickDialog({ title: 'Tableau des armes', allLabel: 'Tous les tableaux', addLabel: 'Ajouter aux armes',
-      hint: 'Dégâts P/M et G, portées et cadence sont repris du livre ; tout reste modifiable ensuite.',
-      groups: WEAPON_GROUPS.map((g) => ({ id: g.id, label: g.label, items: g.items.map((w) => ({ ...w, sub: `${w.dmgSM} / ${w.dmgL}${w.range ? ' · ' + w.range : ''} · ${w.weight} po` })) })) });
+      hint: 'Dégâts P/M et G, portées et cadence sont repris du tableau choisi ; tout reste modifiable ensuite.',
+      sources: SOURCES, source: c.identity.rules,
+      groups: weaponGroups().map((g) => ({ id: g.id, label: g.label, source: g.source,
+        items: g.items.map((w) => ({ ...w, sub: [`${w.dmgSM} / ${w.dmgL}`, w.range, w.attacks && `${w.attacks} tir(s)/rd`, w.weight, w.price].filter(Boolean).join(' · ') })) })) });
     if (!sel) return;
     for (const { item } of sel) c.combat.weapons.push({ ...ROW_FACTORIES['combat.weapons'](), ...weaponFromTable(item) });
+    c.identity.rules = sel[0].group.source; // la source utilisée devient celle proposée la prochaine fois
     ctx.touch(c); ctx.render();
     toast(`${sel.length} arme(s) ajoutée(s).`);
   },

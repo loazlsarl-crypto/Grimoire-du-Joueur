@@ -473,3 +473,63 @@ test('armes : dés de dégâts lus depuis le livre ou en notation de dés', () =
   const unreadable = WEAPON_GROUPS.flatMap((g) => g.items).flatMap((w) => [w.dmgSM, w.dmgL]).filter((t) => t && !['—', '-'].includes(t) && !damageDice(t)); // « - » : arme sans dégâts propres
   assert.deepEqual([...new Set(unreadable)], [], 'tous les dégâts de la table se lisent');
 });
+
+import { OSRIC_WEAPON_GROUPS, weaponGroups, SOURCES } from '../js/data/rulebook.js';
+import { OSRIC_SPELL_LISTS } from '../js/data/osric.js';
+
+test('OSRIC : armes et sorts transcrits, choix de la source', () => {
+  assert.deepEqual(SOURCES.map((s) => s.id), ['book', 'osric']);
+  const [melee, missile] = OSRIC_WEAPON_GROUPS;
+  assert.equal(melee.items.length, 27); assert.equal(missile.items.length, 15);
+  for (const g of OSRIC_WEAPON_GROUPS) for (const w of g.items) {
+    assert.ok(damageDice(w.dmgSM) && damageDice(w.dmgL), `dégâts lisibles : ${w.name}`);
+    assert.match(w.weight, / kg$/);
+  }
+  const cim = melee.items.find((w) => w.name === 'Épée (cimeterre)');
+  assert.deepEqual([cim.dmgSM, cim.dmgL], ['1d8', '1d8']);
+  assert.deepEqual(damageDice(melee.items.find((w) => w.name === 'Lance de cavalerie').dmgSM), { count: 2, sides: 4, mod: 1 });
+  const arb = missile.items.find((w) => w.name === 'Arbalète lourde');
+  assert.deepEqual([arb.dmgSM, arb.attacks], ['1d6+1', '½']);
+  assert.match(arb.range, /^18 m/);
+  assert.equal(weaponGroups('book').length, 2); assert.equal(weaponGroups('osric').length, 2); assert.equal(weaponGroups().length, 4);
+  const n = (id) => Object.values(OSRIC_SPELL_LISTS[id].levels).map((l) => l.length);
+  assert.deepEqual(n('cleric'), [12, 12, 12, 10, 10, 10, 10]);
+  assert.deepEqual(n('druid'), [12, 12, 12, 12, 10, 10, 10]);
+  assert.deepEqual(n('mage'), [30, 24, 24, 24, 24, 24, 16, 16, 12]);
+  assert.deepEqual(n('illusionist'), [12, 12, 12, 8, 8, 8, 6]);
+  // groupes de sorts : la source choisie, les listes de la classe en tête
+  const o = spellGroups('cleric', { source: 'osric', cls: 'druid' });
+  assert.ok(o.every((g) => g.source === 'osric'));
+  assert.equal(o[0].list, 'druid'); assert.equal(o[0].items[0].name, 'Amitié animale');
+  assert.equal(spellGroups('mage', { source: 'book', cls: 'illusionist' })[0].list, 'illusionist');
+  const both = spellGroups('mage', { source: '' });
+  assert.equal(new Set(both.map((g) => g.id)).size, both.length, 'identifiants uniques entre les deux sources');
+  assert.ok(both.some((g) => g.source === 'book') && both.some((g) => g.source === 'osric'));
+});
+
+import { CLASSES, classGroup, classMagic, ofClass, normalizeCharacter } from '../js/data/model.js';
+import * as classtab from '../js/ui/views/classtab.js';
+import { buildPrint } from '../js/ui/print.js';
+
+test('classes : les 9 classes ont un onglet, une impression et une famille', () => {
+  assert.deepEqual(CLASSES.map((k) => k.id), ['warrior', 'paladin', 'ranger', 'thief', 'assassin', 'mage', 'illusionist', 'cleric', 'druid']);
+  assert.equal(classGroup('paladin'), 'warrior'); assert.equal(classGroup('assassin'), 'thief'); assert.equal(classGroup('druid'), 'cleric');
+  assert.deepEqual(classMagic('ranger'), ['cleric', 'mage']);
+  assert.equal(ofClass('illusionist'), 'de l’illusionniste'); assert.equal(ofClass('paladin'), 'du paladin');
+  for (const k of CLASSES) {
+    const c = newCharacter({ cls: k.id, name: 'Test' });
+    assert.equal(c.identity.rules, 'book');
+    const html = classtab.render(c);
+    assert.ok(html.length > 500, `onglet ${k.id}`);
+    assert.ok(buildPrint('sheet', c).includes('ppage'));
+    assert.ok(buildPrint('blank-' + k.id).includes(k.label), `pages vierges ${k.id}`);
+  }
+  assert.match(classtab.render(newCharacter({ cls: 'paladin' })), /Imposition des mains/);
+  assert.match(classtab.render(newCharacter({ cls: 'druid' })), /Sorts de druide connus/);
+  assert.match(classtab.render(newCharacter({ cls: 'ranger' })), /Sorts de magicien : Grimoire/);
+  // ancien personnage : source par défaut, aptitudes ajoutées ; source inconnue corrigée
+  const old = newCharacter({ cls: 'cleric' }); delete old.identity.rules; delete old.classData.paladin;
+  const n = normalizeCharacter(old);
+  assert.equal(n.identity.rules, 'book'); assert.equal(n.classData.paladin.layOnHands, '');
+  assert.equal(normalizeCharacter({ ...newCharacter(), identity: { ...newCharacter().identity, rules: 'x' } }).identity.rules, 'book');
+});

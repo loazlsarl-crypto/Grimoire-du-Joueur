@@ -616,6 +616,58 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await ctx.setOffline(false);
   });
 
+  console.log('Classes et tableaux OSRIC');
+  await check('crée paladin, rôdeur, assassin, illusionniste et druide : onglet propre à chaque classe', async () => {
+    const extra = [['Aelis', 'paladin', 'Pouvoirs du paladin'], ['Tarn', 'ranger', 'Aptitudes du rôdeur'], ['Vesh', 'assassin', 'Aptitudes de l’assassin'],
+      ['Nyx', 'illusionist', 'Aptitudes magiques'], ['Brann', 'druid', 'Pouvoirs du druide']];
+    for (const [name, cls, first] of extra) {
+      await go('accueil');
+      await page.click('[data-action="new-char"]');
+      await page.fill('#nc-name', name);
+      await page.selectOption('#nc-cls', cls);
+      await confirmModal('Créer');
+      await go('classe');
+      eq((await page.locator('#main details.sec h2').first().textContent()).trim(), first);
+    }
+    eq((await db()).characters.length, 9);
+    await go('classe');
+    ok(await page.locator('#main', { hasText: 'Sorts de druide connus' }).isVisible(), 'druide : sorts, pas prières');
+  });
+  await check('armes : choix Mon livre / OSRIC, la source utilisée est retenue', async () => {
+    const aelis = (await db()).characters.find((c) => c.identity.cls === 'paladin');
+    await page.selectOption('#char-switch', aelis.id);
+    await go('combat');
+    await page.click('[data-action="pick-weapon"]');
+    ok(await page.locator('.pick-src input[value="book"]').isChecked(), 'Mon livre par défaut');
+    await page.locator('.pick-group:not([hidden]) .pick-item', { hasText: 'Cimeterre' }).click();
+    await page.click('.pick-src label:has-text("OSRIC")');
+    const legends = await page.$$eval('.pick-group', (a) => a.filter((f) => !f.hidden).map((f) => f.querySelector('legend').textContent));
+    ok(legends.length === 2 && legends.every((l) => l.startsWith('OSRIC')), legends.join(', '));
+    eq((await page.locator('#pick-count').textContent()).trim(), 'Aucune sélection.', 'la case cochée dans Mon livre ne compte plus');
+    await page.locator('.pick-group:not([hidden]) .pick-item', { hasText: 'Fléau lourd' }).click();
+    await confirmModal('Ajouter aux armes');
+    const c = (await db()).characters.find((x) => x.id === aelis.id);
+    eq(c.combat.weapons.map((w) => `${w.name} ${w.dmgSM}/${w.dmgL}`).join(), 'Fléau lourd 1d6+1/2d4');
+    eq(c.identity.rules, 'osric');
+    await page.click('[data-action="pick-weapon"]');
+    ok(await page.locator('.pick-src input[value="osric"]').isChecked(), 'OSRIC proposé ensuite');
+    await confirmModal('Annuler');
+  });
+  await check('sorts : listes de la classe en tête, dans les deux sources', async () => {
+    const brann = (await db()).characters.find((c) => c.identity.cls === 'druid');
+    await page.selectOption('#char-switch', brann.id);
+    await go('classe');
+    await page.click('[data-action="pick-spell"]');
+    const first = () => page.$eval('.pick-group:not([hidden]) legend', (l) => l.textContent);
+    eq(await first(), 'Druide – Niveau 1');
+    await page.click('.pick-src label:has-text("OSRIC")');
+    eq(await first(), 'Druide (OSRIC) – Niveau 1');
+    await page.locator('.pick-group:not([hidden]) .pick-item', { hasText: 'Shillelagh' }).click();
+    await confirmModal('Ajouter aux sorts');
+    const sp = (await db()).characters.find((x) => x.id === brann.id).classData.cleric.spells;
+    eq(sp.map((s) => `${s.name} ${s.level} ${s.ref}`).join(), 'Shillelagh 1 Druide (OSRIC)');
+  });
+
   console.log('Écrans');
   const routes = ['accueil', 'fiche', 'combat', 'sac', 'competences', 'classe', 'journal', 'partie', 'plans', 'sauvegardes'];
   const all = (await db()).characters;

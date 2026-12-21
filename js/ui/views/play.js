@@ -1,5 +1,5 @@
 // Mode Partie : écran rapide de combat, dés, santé, sorts, munitions et notes.
-import { DICE, THIEF_SKILLS, classLabel } from '../../data/model.js';
+import { DICE, THIEF_SKILLS, classLabel, classGroup, classMagic, isCaster, magicWords } from '../../data/model.js';
 import { tacoEffective, acTotal, weaponTaco, weaponDmg, fmt, isEmpty } from '../../rules/calc.js';
 import { esc, ico } from '../dom.js';
 import { preparedList } from '../components/spells.js';
@@ -50,13 +50,11 @@ export function render(c, ctx) {
       <span>${esc(e.name || 'Effet')}</span>
       <span class="tag${e.unit === 'rounds' && Number(e.duration) === 0 && !isEmpty(e.duration) ? ' warn' : ''}" data-out="eff:${esc(e.id)}">${esc(effLabel(e))}</span></li>`).join('')}</ul>` : '<p class="empty">Aucun effet en cours.</p>';
 
-  let magic = '';
-  if (cls === 'mage' || cls === 'cleric') {
-    magic = `<section class="card"><h2>${cls === 'mage' ? 'Sorts préparés' : 'Prières préparées'}</h2>${preparedList(c.classData[cls], cls, { compact: true })}
-      <button type="button" class="btn small" data-action="recover" data-cls="${cls}">Récupération…</button></section>`;
-  }
+  // modules de magie : toujours pour un lanceur de sorts, sinon (paladin, rôdeur) dès qu'un sort est préparé
+  const magic = classMagic(cls).filter((k) => isCaster(cls) || c.classData[k].preparations.length).map((k) => `<section class="card"><h2>${esc(magicWords(cls, k).play)}</h2>${preparedList(c.classData[k], k, { compact: true })}
+      <button type="button" class="btn small" data-action="recover" data-cls="${k}">Récupération…</button></section>`).join('');
   let thief = '';
-  if (cls === 'thief') {
+  if (classGroup(cls) === 'thief') {
     thief = `<section class="card"><h2>Talents de voleur</h2><ul class="tskills">${THIEF_SKILLS.map(([k, l]) => `<li><span>${l}</span><b data-out="th:${k}">—</b><button type="button" class="btn small" data-action="roll-thief" data-skill="${k}">D100</button></li>`).join('')}</ul></section>`;
   }
 

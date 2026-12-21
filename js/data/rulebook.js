@@ -2,6 +2,16 @@
 // par le groupe : tableaux 92 et 94 (armes) et 95 à 99 (listes de sorts).
 // Ces listes servent uniquement à pré-remplir une ligne ; tout reste modifiable à la main.
 // Non transcrit : tableau 93 (longueur, espace, facteur de rapidité, ajustements par type d'armure).
+// Seconde source au choix : OSRIC 2.2 (voir osric.js).
+
+import { OSRIC_MELEE, OSRIC_MISSILE, OSRIC_SPELL_LISTS } from './osric.js';
+
+// Sources des tableaux proposées dans les listes de choix (armes, sorts).
+export const SOURCES = [
+  { id: 'book', label: 'Mon livre' },
+  { id: 'osric', label: 'OSRIC' },
+];
+export const isSource = (id) => SOURCES.some((s) => s.id === id);
 
 // [nom, poids en po, dégâts P/M, dégâts G, note]
 const T92 = [
@@ -106,15 +116,26 @@ const T94 = [
 const by92 = new Map(T92.map((r) => [r[0], r]));
 const AMMO = /^(Carreau|Flèche|Fronde|Fustibale)/;
 
+// Groupes d'armes du livre de la table (poids en po).
 export const WEAPON_GROUPS = [
-  { id: 'melee', label: 'Armes de mêlée (tableau 92)',
-    items: T92.filter((r) => !AMMO.test(r[0])).map(([name, weight, dmgSM, dmgL, note]) => ({ name, weight, dmgSM, dmgL, note, range: '', attacks: '' })) },
-  { id: 'missile', label: 'Projectiles et armes lancées (tableau 94)',
+  { id: 'melee', source: 'book', label: 'Armes de mêlée (tableau 92)',
+    items: T92.filter((r) => !AMMO.test(r[0])).map(([name, weight, dmgSM, dmgL, note]) => ({ name, weight: `${weight} po`, dmgSM, dmgL, note, range: '', attacks: '' })) },
+  { id: 'missile', source: 'book', label: 'Projectiles et armes lancées (tableau 94)',
     items: T94.map(([name, rate, c, m, l, src, w]) => {
       const d = by92.get(src);
-      return { name, weight: w || d[1], dmgSM: d[2], dmgL: d[3], note: w ? `Dégâts : ${src.toLowerCase()}` : 'Arme lancée', range: `C ${c} / M ${m} / L ${l}`, attacks: rate };
+      return { name, weight: `${w || d[1]} po`, dmgSM: d[2], dmgL: d[3], note: w ? `Dégâts : ${src.toLowerCase()}` : 'Arme lancée', range: `C ${c} / M ${m} / L ${l}`, attacks: rate };
     }) },
 ];
+
+// Groupes d'armes d'OSRIC (encombrement en kg, prix).
+export const OSRIC_WEAPON_GROUPS = [
+  { id: 'osric-melee', source: 'osric', label: 'OSRIC – tableau principal des armes',
+    items: OSRIC_MELEE.map(([name, dmgSM, dmgL, kg, price, note]) => ({ name, weight: `${kg} kg`, price, dmgSM, dmgL, note, range: '', attacks: '' })) },
+  { id: 'osric-missile', source: 'osric', label: 'OSRIC – armes à distance',
+    items: OSRIC_MISSILE.map(([name, dmgSM, dmgL, rate, range, kg, price, note]) => ({ name, weight: `${kg} kg`, price, dmgSM, dmgL, note, range: `${range} (−2 au toucher par incrément)`, attacks: rate })) },
+];
+
+export const weaponGroups = (source) => [...WEAPON_GROUPS, ...OSRIC_WEAPON_GROUPS].filter((g) => !source || g.source === source);
 
 // Champs d'une ligne d'arme pré-remplis d'après le tableau.
 export function weaponFromTable(w) {
@@ -173,16 +194,35 @@ export const SPELL_LISTS = {
   } },
 };
 
+// Listes de sorts propres à chaque classe, par module de magie (« cleric » = magie divine,
+// « mage » = magie profane). Les autres listes du module restent proposées, après celles-ci.
+export const CLASS_SPELL_LISTS = {
+  cleric: { cleric: ['cleric'] },
+  paladin: { cleric: ['cleric'] },
+  druid: { cleric: ['druid'] },
+  ranger: { cleric: ['druid'], mage: ['mage'] },
+  mage: { mage: ['mage', 'cantrips'] },
+  illusionist: { mage: ['illusionist', 'cantrips'] },
+};
+
+const LISTS_BY_SOURCE = { book: SPELL_LISTS, osric: OSRIC_SPELL_LISTS };
+
 // Listes proposées dans un module de magie (« mage » ou « cleric »), sous forme de groupes à cocher.
-export function spellGroups(module) {
+// source : 'book', 'osric' ou rien (les deux) ; cls : classe du personnage, pour mettre ses listes en tête.
+export function spellGroups(module, { source = 'book', cls = '' } = {}) {
   const out = [];
-  for (const [id, list] of Object.entries(SPELL_LISTS)) {
-    if (list.module !== module) continue;
-    for (const [lvl, names] of Object.entries(list.levels)) {
-      const level = list.named || lvl === '0' ? null : Number(lvl);
-      const sub = list.named ? lvl : lvl === '0' ? 'Illusions mineures' : `Niveau ${lvl}`;
-      out.push({ id: `${id}:${lvl}`, list: id, label: `${list.label.replace(/ \(.*/, '')} – ${sub}`, level,
-        items: names.map((name) => ({ name, level, note: level ? '' : `${list.named ? 'Tour mineur' : 'Illusion mineure'}${list.named ? ' – ' + lvl : ''}`, ref: list.label })) });
+  const own = CLASS_SPELL_LISTS[cls]?.[module] || [];
+  for (const src of source ? [source] : SOURCES.map((s) => s.id)) {
+    const entries = Object.entries(LISTS_BY_SOURCE[src]).filter(([, l]) => l.module === module);
+    const rank = ([id]) => (own.includes(id) ? own.indexOf(id) : own.length);
+    entries.sort((a, b) => rank(a) - rank(b));
+    for (const [id, list] of entries) {
+      for (const [lvl, names] of Object.entries(list.levels)) {
+        const level = list.named || lvl === '0' ? null : Number(lvl);
+        const sub = list.named ? lvl : lvl === '0' ? 'Illusions mineures' : `Niveau ${lvl}`;
+        out.push({ id: `${src === 'book' ? '' : src + '-'}${id}:${lvl}`, list: id, source: src, own: own.includes(id), label: `${list.label.replace(/ \(.*/, '')}${src === 'book' ? '' : ' (OSRIC)'} – ${sub}`, level,
+          items: names.map((name) => ({ name, level, note: level ? '' : `${list.named ? 'Tour mineur' : 'Illusion mineure'}${list.named ? ' – ' + lvl : ''}`, ref: list.label })) });
+      }
     }
   }
   return out;

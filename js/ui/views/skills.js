@@ -1,6 +1,6 @@
 // Écran Compétences : compétences et talents de la table (à cocher), compétences libres, langues, aptitudes.
 import { TALENT_GROUPS, TALENT_BY_ID, COMPETENCES, TALENT_COUNT_TABLE, TALENT_LEVELS, COMPETENCE_RULE, talentCount } from '../../data/catalog.js';
-import { classLabel, ATTRIBUTES } from '../../data/model.js';
+import { classLabel, classGroup, ATTRIBUTES } from '../../data/model.js';
 import { competenceFormula, competenceBase, competenceTotal, fmt, isEmpty } from '../../rules/calc.js';
 import { esc, field, section, list, ico } from '../dom.js';
 import { langChips } from '../components/languages.js';
@@ -12,7 +12,7 @@ const SHORT = Object.fromEntries(ATTRIBUTES.map((a) => [a.id, a.short]));
 // Avertissements indicatifs : rien n'est interdit, le MJ tranche.
 function talentWarnings(t, c) {
   const w = [];
-  if (t.cls && t.cls !== c.identity.cls) w.push(`réservé ${classLabel(t.cls).toLowerCase()}`);
+  if (t.cls && t.cls !== classGroup(c.identity.cls)) w.push(`réservé ${classLabel(t.cls).toLowerCase()}`);
   if (t.req) {
     const sc = c.attributes[t.req.attr].score;
     if (!isEmpty(sc) && Number(sc) < t.req.min) w.push(`${SHORT[t.req.attr]} ${t.req.min} requis`);

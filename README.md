@@ -1,7 +1,8 @@
 # Grimoire du joueur
 
 Application web personnelle de fiches de personnage pour vos parties de jeu de rôle fantasy
-(2e édition), en français. Quatre classes : guerrier, voleur, mage et clerc. Fonctionne sur
+(2e édition), en français. Neuf classes : guerrier, paladin, rôdeur, voleur, assassin, mage,
+illusionniste, clerc et druide. Fonctionne sur
 Android et ordinateur, hors réseau, sans compte ni serveur.
 
 > Application personnelle non officielle. Aucune table de règles n’est intégrée : toutes les
@@ -39,10 +40,10 @@ Pour un usage sur téléphone, hébergez le dossier sur n’importe quel héberg
 | Combat | PV, TACO (base − bonus), CA descendante détaillée, CA de dos, 5 jets de protection, armes (TACO final par arme, maîtrise liée sans double bonus), munitions, effets, fatigue, blessures |
 | Inventaire | Bourse (PC, PA, PE, PO, PP, autres) avec +/− historisés, équipement (poids total = qté × poids unitaire, porté/stocké), charge et bannière de dépassement, objets magiques avec consommation confirmée |
 | Compétences | Compétences non martiales (réordonnables, jet D20), langues (parlé/lu/écrit), aptitudes |
-| Classe | Guerrier : maîtrises, styles, options de combat. Voleur : 8 talents en % avec détail du calcul et jet D100. Mage (9 niveaux) / Clerc (7 niveaux) : emplacements, grimoire ou liste de prières, préparations, lancer/annuler, effets actifs, récupération confirmée ; clerc : sphères, renvoi des morts-vivants, devoirs |
+| Classe | Paladin, rôdeur, druide et assassin : leurs aptitudes propres (champs libres) + l’onglet de leur famille (guerrier, voleur, clerc) ; paladin : prières et renvoi des morts-vivants ; rôdeur : sorts de druide et de magicien (sections repliées) ; illusionniste : comme le mage. Guerrier : maîtrises, styles, options de combat. Voleur : 8 talents en % avec détail du calcul et jet D100. Mage (9 niveaux) / Clerc (7 niveaux) : emplacements, grimoire ou liste de prières, préparations, lancer/annuler, effets actifs, récupération confirmée ; clerc : sphères, renvoi des morts-vivants, devoirs |
 | Journal | Quêtes (état), contacts (recherche), XP par entrées avec cumul, notes datées (recherche), historique des actions rapides avec annulation |
 | Mode Partie | PV en grand + dégâts/soins/annulation, CA/TACO/initiative, armes équipées avec jet D20, dés D4–D100 (nombre + modificateur), effets et « round suivant », sorts préparés, talents de voleur, note rapide |
-| Tableaux du livre | Dans Combat, « Choisir dans le tableau des armes » (tableaux 92 et 94 : dégâts P/M et G, portées, cadence) ; dans Classe, « Choisir dans les tableaux de sorts » (tableaux 95 à 99 : clerc, druide, magicien, illusionniste, tours mineurs). Recherche, filtre par liste, sélection multiple ; les lignes ajoutées restent modifiables |
+| Tableaux du livre / OSRIC | Dans Combat, « Choisir dans le tableau des armes » ; dans Classe, « Choisir dans les tableaux de sorts ». Deux sources au choix en haut de la liste : **Mon livre** (tableaux 92 et 94 pour les armes, 95 à 99 pour les sorts, avec les tours mineurs) ou **OSRIC 2.2** (tableau principal des armes, armes à distance, sorts de clerc, druide, magicien et illusionniste par niveau). Les listes de la classe du personnage viennent en tête. La source utilisée est retenue pour le personnage (Personnage → « Tableaux proposés »). Recherche, filtre par liste, sélection multiple ; les lignes ajoutées restent modifiables |
 | Plans | Éditeur de plans de donjon sur grille. Tracé : salle, salle ronde, couloir coudé, trait de liaison entre salles, effacement de zone, gomme ; la dimension (cases et mètres, selon l’échelle du plan) s’affiche pendant le tracé. Terrains : sol, eau, lave, fosse, herbe, éboulis. 23 symboles par famille (portes et passages, mobilier et décor, rencontres, repères numérotés avec légende). Connecteur vers un autre plan (lettré A, B, C… : on choisit le plan de destination, « Ouvrir » y conduit) et vue globale des plans reliés. Protection contre les faux clics (rien ne se dessine sans outil choisi, un simple toucher ne crée pas de salle, un second doigt annule le geste, « Annuler » au-dessus du plan). Vue d’ensemble, zoom, annulation, plusieurs plans, export PNG, impression. Les plans sont enregistrés sur l’appareil et inclus dans « Exporter tout le groupe » Disposition : le plan et les outils de tracé sont en haut de page ; les modules (terrains et symboles), réduits, sont dans un panneau rabattable « Modules » ; nom, échelle, export et suppression sont dans « Réglages du plan », sous le plan. Taille : un plan n’a pas de taille fixe ; il s’agrandit dans toutes les directions au fur et à mesure du tracé (une marge libre est toujours affichée autour du dessin), et l’étendue réelle du dessin (cases et mètres) est indiquée au-dessus du plan. L’image PNG et l’impression sont rognées au dessin. Zoom : boutons −/+, deux doigts sur le plan (téléphone, tablette) ou Ctrl + molette / pincement du pavé tactile ; un pincement ne dessine rien (un symbole se pose au lever du doigt). Pièces : chaque salle tracée forme une pièce ; deux salles collées gardent un mur entre elles, et une porte (simple, verrouillée, secrète, herse) posée contre ce mur se place dans le mur et relie les deux pièces. Un couloir s’ouvre sur les salles sans mur. Les plans dessinés avant l’apparition des pièces sont convertis à l’ouverture : chaque zone de sol d’un seul tenant devient une pièce. |
 | Sauvegardes | Export JSON (un personnage ou le groupe, portraits inclus au choix), import validé avec aperçu et choix fusionner / dupliquer / remplacer, impression A4, paramètres, aide |
 
@@ -94,7 +95,8 @@ js/app.js               point d’entrée : déclare les écrans, enregistre les
 js/data/                données, sans accès à l’écran
   model.js              schéma (schemaVersion), fabriques, migration, validation d’import
   catalog.js            listes de la table : talents, compétences, langues, emplacements…
-  rulebook.js           tableaux du livre : armes (92, 94) et listes de sorts (95 à 99)
+  rulebook.js           tableaux du livre : armes (92, 94) et listes de sorts (95 à 99) ; choix de la source
+  osric.js              tableaux d’OSRIC 2.2 : armes (kg, prix) et listes de sorts par niveau
   maps.js               plans de donjon : modèle et opérations (peindre, salle, symboles, annulation)
   storage.js            persistance IndexedDB / localStorage / mémoire
 js/rules/calc.js        calculs purs (PV, poids, CA, TACO, emplacements, dés…)
@@ -144,8 +146,10 @@ Tous les écrans et toutes les actions suivent le même contrat ; les tests unit
 
 Modèle : `{ schemaVersion, characters[], activeCharacterId, settings, lastBackupAt, maps[] }`. Chaque élément
 de liste (arme, objet, sort, préparation, quête, contact, entrée d’XP, note) a un `id` stable ; les
-relations se font par `id`. Les modules `classData.warrior/.thief/.mage/.cleric` sont tous conservés,
-même masqués, lors d’un changement de classe confirmé.
+relations se font par `id`. Les modules `classData.warrior/.thief/.mage/.cleric` (et les aptitudes
+`.paladin/.ranger/.druid/.assassin`) sont tous conservés, même masqués, lors d’un changement de classe
+confirmé. Les classes ajoutées réutilisent les modules de leur famille : un paladin ou un druide utilise
+le module de magie divine du clerc, un assassin les talents du voleur (`CLASSES` dans `model.js`).
 
 ## Tests
 
@@ -154,7 +158,8 @@ npm test                    # tests unitaires (node --test), sans dépendance
 npm run test:acceptance     # scénarios du cahier des charges, nécessite Playwright + Chromium
 ```
 
-Les scénarios d’acceptation couvrent : création des 4 classes et rechargement, combat
+Les scénarios d’acceptation couvrent : création des 9 classes et rechargement, choix Mon livre / OSRIC
+dans les listes d’armes et de sorts, combat
 (22/17 → −4 → +3 = 16, annulation des soins = 13), inventaire (3 × 2 = 6 → 4 × 2 = 8, potion sans
 valeur négative), sorts (2 préparations, 1 lancée, l’autre disponible, annulation, récupération
 confirmée), export/import fidèles, JSON malformé rejeté sans perte, suppression confirmée, champs vides
@@ -163,9 +168,12 @@ conservés, injection HTML neutralisée, hors ligne après chargement, absence d
 
 ## Limites connues
 
+- OSRIC : les tableaux de chances de toucher, les chances de base des talents de voleur et les
+  ajustements de race/Dextérité ne sont pas automatisés ; les valeurs se saisissent (TAC0 = valeur
+  contre la CA 0 dans le tableau de la classe).
 - Tableaux du livre : le tableau 93 (facteur de rapidité, ajustements par type d’armure) n’est pas repris ; pour les sorts, seuls le nom et le niveau sont pré-remplis.
 - Plans de donjon : le dessin se fait au doigt, au stylet ou à la souris (pas au clavier).
-- Pas de synchronisation entre appareils (export/import manuel).
+- Synchronisation entre appareils facultative (compte en ligne Supabase) ; portraits et réglages restent sur chaque appareil.
 - Aucune règle ni table officielle intégrée ; les jets affichent le résultat brut, le MJ tranche.
 - Pas de moteur de combat : l’application assiste la partie sur table.
 - Dans un aperçu intégré (cadre sandbox), l’impression, le service worker et parfois le stockage

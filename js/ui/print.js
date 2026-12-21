@@ -1,5 +1,5 @@
 // Impression A4 noir et blanc : fiche remplie ou formulaires vierges.
-import { ATTRIBUTES, SAVES, AC_PARTS, COINS, THIEF_SKILLS, THIEF_COLS, COMBAT_SITUATIONS, QUEST_STATUS, classLabel, newCharacter } from '../data/model.js';
+import { ATTRIBUTES, SAVES, AC_PARTS, COINS, THIEF_SKILLS, THIEF_COLS, COMBAT_SITUATIONS, QUEST_STATUS, CLASS_POWERS, classLabel, ofClass, magicWords, newCharacter } from '../data/model.js';
 import { tacoEffective, acTotal, acRear, saveFinal, weaponTaco, itemWeight, inventoryLoad, thiefTotal, slotSummary, xpRunning, fmt, fmtWeight } from '../rules/calc.js';
 import { esc } from './dom.js';
 import { extentLabel } from '../data/maps.js';
@@ -108,7 +108,7 @@ function warriorPage(c, blank) {
     ${band('Options de combat et défense')}
     ${table(['Situation', 'Option / réaction', 'Bonus / conséquence'], COMBAT_SITUATIONS.map(([k, l]) => ({ l, ...w.options[k] })), ['l', 'option', 'bonus'])}
     ${box('Technique favorite, équipement de prédilection, notes', w.favorite, 'tall')}`;
-  return page(c, 'Guerrier', 'Maîtrises du guerrier', 'Compétences martiales, spécialisations et tactiques.', body, blank);
+  return page(c, classLabel(c.identity.cls), 'Maîtrises martiales', 'Compétences martiales, spécialisations et tactiques.', body, blank);
 }
 
 function thiefPage(c, blank) {
@@ -120,7 +120,7 @@ function thiefPage(c, blank) {
     ${table(['Lieu / objet', 'Indice / méthode', 'Résultat / effets'], pad(t.traps, 5), ['place', 'clue', 'result'])}
     ${band('Infiltration et contacts')}
     ${box('Accès, passages secrets, faux noms, guildes, caches et butin', t.infiltration, 'tall')}`;
-  return page(c, 'Voleur', 'Talents du voleur', 'Compétences en pourcentage, pièges et infiltration.', body, blank);
+  return page(c, classLabel(c.identity.cls), 'Talents de voleur', 'Compétences en pourcentage, pièges et infiltration.', body, blank);
 }
 
 function slotsTable(m, blank) {
@@ -132,16 +132,17 @@ function slotsTable(m, blank) {
 
 function prepPage(c, key, blank) {
   const m = c.classData[key];
+  const w = magicWords(c.identity.cls, key);
   const rows = m.preparations.map((p) => ({ p, s: m.spells.find((x) => x.id === p.spellId) || {} }));
-  const body = `${band('Sorts mémorisés / préparés')}
+  const body = `${band(w.prep)}
     ${table(['Niv.', 'Sort', 'Portée', 'Durée', 'Temps inc.', 'Préparé', 'Lancé'], pad(rows, 10),
       [(r) => v(r.s?.level), (r) => v(r.s?.name), (r) => v(r.s?.range), (r) => v(r.s?.duration), (r) => v(r.s?.castTime), (r) => v(r.p?.quantityPrepared), (r) => v(r.p?.quantityCast)])}
     ${band('Détails des sorts et effets actifs')}
     ${table(['Sort / effet', 'Cible / zone', 'Jet de protection', 'Composantes / particularités'], pad(m.effects, 5), ['name', 'target', 'save', 'components'])}
     ${band('Réserves et récupération')}
-    <div class="pgrid">${box('Dernier repos / prière', m.reserves.lastRest)}${box('Composantes manquantes', m.reserves.missingComponents)}${box('Effets à surveiller', m.reserves.watch)}</div>
+    <div class="pgrid">${box(w.rest, m.reserves.lastRest)}${box('Composantes manquantes', m.reserves.missingComponents)}${box('Effets à surveiller', m.reserves.watch)}</div>
     ${box('Notes de magie / sorts à rechercher', m.reserves.notes, 'tall')}`;
-  return page(c, key === 'mage' ? 'Mage' : 'Clerc', key === 'mage' ? 'Préparation des sorts' : 'Préparation des prières', 'Sorts disponibles, détails et suivi des lancements.', body, blank);
+  return page(c, classLabel(c.identity.cls), key === 'mage' || w.page === 'Druide' ? 'Préparation des sorts' : 'Préparation des prières', 'Sorts disponibles, détails et suivi des lancements.', body, blank);
 }
 
 function magePages(c, blank) {
@@ -152,7 +153,7 @@ function magePages(c, blank) {
     ${band('Sorts par niveau')}${slotsTable(m, blank)}
     ${band('Grimoire – sorts connus')}
     ${table(['Niv.', 'Nom du sort', 'École', 'Réf. / page', 'Composantes / notes'], pad([...m.spells].sort((a, b) => (a.level ?? 99) - (b.level ?? 99)), 9), ['level', 'name', 'school', 'ref', (s) => v([s.components, s.notes].filter(Boolean).join(' · '))])}`;
-  return page(c, 'Mage', 'Grimoire du mage', 'École, capacités, emplacements et sorts connus.', body, blank) + prepPage(c, 'mage', blank);
+  return page(c, classLabel(c.identity.cls), `Grimoire ${ofClass(c.identity.cls === 'ranger' ? 'mage' : c.identity.cls)}`, 'École, capacités, emplacements et sorts connus.', body, blank) + prepPage(c, 'mage', blank);
 }
 
 function clericPages(c, blank) {
@@ -165,9 +166,9 @@ function clericPages(c, blank) {
     ${table(['Type de créature', 'Seuil / résultat de référence', 'Résultat / durée / notes'], pad(m.turning, 5), ['creature', 'threshold', 'result'])}
     ${band('Devoirs religieux')}
     ${box('Préceptes, prières, obligations et restrictions de la foi', m.duties, 'tall')}
-    ${band('Liste personnelle de prières')}
-    ${table(['Niv.', 'Prière', 'Sphère', 'Réf. / page', 'Notes'], pad(m.spells, 4), ['level', 'name', 'school', 'ref', 'notes'])}`;
-  return page(c, 'Clerc', 'Foi et magie divine', 'Divinité, sphères, sorts et renvoi des morts-vivants.', body, blank) + prepPage(c, 'cleric', blank);
+    ${band(magicWords(c.identity.cls, 'cleric').book)}
+    ${table(['Niv.', magicWords(c.identity.cls, 'cleric').name, 'Sphère', 'Réf. / page', 'Notes'], pad(m.spells, 4), ['level', 'name', 'school', 'ref', 'notes'])}`;
+  return page(c, classLabel(c.identity.cls), 'Foi et magie divine', 'Divinité, sphères, sorts et renvoi des morts-vivants.', body, blank) + prepPage(c, 'cleric', blank);
 }
 
 function tablePage(c, blank) {
@@ -190,7 +191,27 @@ function backgroundPage(c, blank) {
   return page(c, 'Historique', 'Historique, objets équipés et compagnon', 'Famille, personnalité, emplacements d’objets et familier.', body, blank);
 }
 
-const CLASS_PAGES = { warrior: warriorPage, thief: thiefPage, mage: magePages, cleric: clericPages };
+// Aptitudes propres à une classe (paladin, rôdeur, druide, assassin).
+function powersPage(id) {
+  return (c, blank) => {
+    const def = CLASS_POWERS[id]; const d = c.classData[id];
+    const body = `<div class="pgrid">${def.fields.map(([k, l, kind]) => box(l, d[k], kind ? 'tall w3' : 'w2')).join('')}</div>`;
+    return page(c, classLabel(id), def.title, 'Valeurs selon les règles de la table (livre ou OSRIC).', body, blank);
+  };
+}
+const join = (...fs) => (c, blank) => fs.map((f) => f(c, blank)).join('');
+
+const CLASS_PAGES = {
+  warrior: warriorPage,
+  paladin: join(powersPage('paladin'), warriorPage, clericPages),
+  ranger: join(powersPage('ranger'), warriorPage, clericPages, magePages),
+  thief: thiefPage,
+  assassin: join(powersPage('assassin'), thiefPage),
+  mage: magePages,
+  illusionist: magePages,
+  cleric: clericPages,
+  druid: join(powersPage('druid'), clericPages),
+};
 
 export function buildPrint(what, c) {
   if (what === 'sheet') {
@@ -199,7 +220,7 @@ export function buildPrint(what, c) {
   const blank = newCharacter();
   if (what === 'blank-common') return [identityPage, combatPage, inventoryPage, skillsPage, tablePage, journalPage, backgroundPage].map((f) => f(blank, true)).join('');
   const k = what.replace('blank-', '');
-  return CLASS_PAGES[k] ? CLASS_PAGES[k](blank, true) : '';
+  return CLASS_PAGES[k] ? CLASS_PAGES[k](newCharacter({ cls: k }), true) : '';
 }
 
 // Page d'un plan de donjon : image du plan, légende des repères et notes.
