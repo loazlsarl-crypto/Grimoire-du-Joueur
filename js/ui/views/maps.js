@@ -1,5 +1,5 @@
 // Écran Plans : éditeur de plans de donjon sur grille.
-import { TERRAINS, TERRAIN_IDS, SHAPES, SHAPE_IDS, SYMBOL_GROUPS, paint, eraseAt, placeToken, tokenAt, noteNumbers, shapeCells, shapeSize, applyShape, pushUndo, dropUndo, mapGraph } from '../../data/maps.js';
+import { TERRAINS, TERRAIN_IDS, SHAPES, SHAPE_IDS, SYMBOL_GROUPS, paint, eraseAt, placeToken, tokenAt, noteNumbers, shapeCells, shapeSize, applyShape, pushUndo, dropUndo, popUndo, mapGraph, SYMBOLS } from '../../data/maps.js';
 import { nowIso } from '../../data/model.js';
 import { esc, ico } from '../dom.js';
 import { drawMap, drawToolIcon, currentMap, currentTool, cellSize } from '../components/mapcanvas.js';
@@ -9,8 +9,9 @@ export const title = 'Plans';
 const HINTS = {
   ...Object.fromEntries(TERRAINS.map((t) => [t.id, `Glissez pour peindre : ${t.label.toLowerCase()}.`])),
   ...Object.fromEntries(SHAPES.map((t) => [t.id, t.hint])),
-  erase: 'Touchez pour effacer un symbole, un connecteur, puis le sol.', pan: 'Faites défiler le plan sans dessiner.',
+  erase: 'Touchez pour effacer un symbole, un connecteur, puis le sol.', pan: 'Rien ne se dessine : faites défiler le plan, ou choisissez un outil.',
 };
+const LABELS = { ...Object.fromEntries([...TERRAINS, ...SHAPES, ...SYMBOLS].map((t) => [t.id, t.label])), erase: 'Gomme', pan: 'Déplacer' };
 const SYMBOL_HINT = 'Touchez une case pour poser le symbole ; touchez-le à nouveau pour l’enlever.';
 
 export function render(_c, ctx) {
@@ -59,7 +60,12 @@ export function render(_c, ctx) {
         <p class="hint" id="map-hint">${esc(HINTS[tool] || SYMBOL_HINT)}</p>
       </div>
       <div class="map-main">
-        <p class="map-dim" id="map-dim" role="status">${cur.cols} × ${cur.rows} cases · 1 case = ${esc(String(cur.scale).replace('.', ','))} m</p>
+        <div class="map-status">
+          <span class="tag${tool === 'pan' ? '' : ' warn'}" id="map-tool-now">Outil : ${esc(LABELS[tool])}</span>
+          <p class="map-dim" id="map-dim" role="status">${cur.cols} × ${cur.rows} cases · 1 case = ${esc(String(cur.scale).replace('.', ','))} m</p>
+          <button type="button" class="btn small" data-action="map-undo" data-place="canvas">${ico('undo')} Annuler</button>
+          ${tool === 'pan' ? '' : `<button type="button" class="btn small" data-action="map-tool" data-tool="pan" data-place="canvas">Arrêter de dessiner</button>`}
+        </div>
         <div class="tbl-wrap map-scroll" id="map-scroll"><canvas id="map-canvas" aria-label="Plan ${esc(cur.name)} : ${cur.cols} × ${cur.rows} cases"></canvas></div>
         <div class="card"><h2>Connecteurs vers d’autres plans</h2>
           ${portals.length ? `<ul class="map-legend">${portals.map(portalRow).join('')}</ul>` : '<p class="empty">Posez un « connecteur vers un plan » sur une porte, un escalier ou une trappe pour le relier à un autre plan.</p>'}
@@ -107,8 +113,11 @@ export function mount(root, ctx) {
     const p = pos(e); const t = tokenAt(m, p.x, p.y);
     if (t?.k === 'portal' && ctx.db.maps.some((x) => x.id === t.to)) { ctx.ui.mapId = t.to; ctx.render({ keepScroll: true }); }
   };
+  // geste interrompu (deuxième doigt, appel système…) : tout ce qu'il a tracé est retiré
+  const cancel = () => { if (!drag) return; drag = null; popUndo(stacks, m); dim.textContent = dimIdle; redraw(); };
   canvas.onpointerdown = (e) => {
     if (tool === 'pan' || (e.button !== undefined && e.button > 0)) return;
+    if (drag || e.isPrimary === false) { cancel(); return; }
     e.preventDefault();
     const p = pos(e);
     pushUndo(stacks, m);
@@ -127,10 +136,13 @@ export function mount(root, ctx) {
     if (drag.shape) { const q = clamp(p); drag.x1 = q.x; drag.y1 = q.y; showShape(drag); }
     else if (brush(p)) { drag.dirty = true; redraw(); }
   };
-  canvas.onpointerup = canvas.onpointercancel = () => {
+  canvas.onpointercancel = cancel;
+  canvas.onpointerup = () => {
     if (!drag) return;
-    const dirty = drag.shape ? applyShape(m, tool, drag.x0, drag.y0, drag.x1, drag.y1) > 0 : drag.dirty;
-    dim.textContent = dimIdle;
+    // une forme se trace en glissant : un simple toucher (une seule case) ne crée rien
+    const tap = drag.shape && drag.x0 === drag.x1 && drag.y0 === drag.y1;
+    const dirty = drag.shape ? !tap && applyShape(m, tool, drag.x0, drag.y0, drag.x1, drag.y1) > 0 : drag.dirty;
+    dim.textContent = tap ? 'Glissez pour tracer : un simple toucher ne crée rien.' : dimIdle;
     drag = null;
     if (dirty) { changed(); ctx.render(); } else { dropUndo(stacks, m); redraw(); }
   };

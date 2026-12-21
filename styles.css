@@ -239,6 +239,8 @@ fieldset .check { display: flex; }
 .map-bar .row-actions { grid-column: 1 / -1; margin: 0; }
 .map-layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 14px; align-items: start; }
 .map-tools { position: sticky; top: 76px; margin: 0; max-height: calc(100vh - 92px); overflow: auto; }
+.map-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.map-status .map-dim { margin: 0; flex: 1; min-width: 160px; }
 .map-dim { margin: 0 0 8px; font: 700 15px/1.3 var(--sans); min-height: 20px; font-variant-numeric: tabular-nums; }
 .map-tools h2 { font-size: 16px; margin: 4px 0 8px; }
 .tool-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }

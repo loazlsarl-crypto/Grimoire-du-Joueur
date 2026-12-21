@@ -313,7 +313,15 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.fill('#nm-name', 'Crypte');
     await confirmModal('Créer');
     const at = (cx, cy) => [box.x + cx * 24 + 12, box.y + cy * 24 + 12];
-    await page.click('[data-tool="room"]');
+    {
+      const tap = async () => { await page.evaluate(() => window.scrollTo(0, 0)); const bb = await page.locator('#map-canvas').boundingBox(); await page.mouse.click(bb.x + 60, bb.y + 60); };
+      await tap(); await page.mouse.move(300, 500); await page.mouse.down(); await page.mouse.move(420, 560); await page.mouse.up();
+      eq(Object.keys((await db()).maps[0].cells).length, 0, 'aucun outil choisi : rien ne se dessine');
+      await page.click('.map-tools [data-tool="room"]'); await tap();
+      eq(Object.keys((await db()).maps[0].cells).length, 0, 'un simple toucher ne crée pas de salle');
+      ok(/Glissez/.test(await page.textContent('#map-dim')));
+    }
+    await page.click('.map-tools [data-tool="room"]');
     await page.evaluate(() => window.scrollTo(0, 0));
     const box = await page.locator('#map-canvas').boundingBox();
     await page.mouse.move(...at(2, 2)); await page.mouse.down(); await page.mouse.move(...at(4, 3)); await page.mouse.move(...at(6, 5));
@@ -323,16 +331,16 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     let m = (await db()).maps[0];
     eq(Object.keys(m.cells).length, 20, 'salle 5 × 4');
     const clickCell = async (cx, cy) => { await page.evaluate(() => window.scrollTo(0, 0)); const bb = await page.locator('#map-canvas').boundingBox(); await page.mouse.click(bb.x + cx * 24 + 12, bb.y + cy * 24 + 12); };
-    await page.click('[data-tool="door"]');
+    await page.click('.map-tools [data-tool="door"]');
     await clickCell(2, 3);
-    await page.click('[data-tool="note"]');
+    await page.click('.map-tools [data-tool="note"]');
     await clickCell(4, 4);
     m = (await db()).maps[0];
     eq(m.tokens.map((t) => t.k).join(), 'door,note');
     await page.fill(`[data-note="${m.tokens[1].id}"]`, 'Sarcophage');
-    await page.click('[data-action="map-undo"]');
+    await page.click('.map-bar [data-action="map-undo"]');
     eq((await db()).maps[0].tokens.length, 1, 'annulation du repère');
-    await page.click('[data-tool="erase"]');
+    await page.click('.map-tools [data-tool="erase"]');
     await page.evaluate(() => window.scrollTo(0, 0)); const box2 = await page.locator('#map-canvas').boundingBox();
     await page.mouse.click(box2.x + 6 * 24 + 12, box2.y + 5 * 24 + 12);
     eq(Object.keys((await db()).maps[0].cells).length, 19);
@@ -340,13 +348,13 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.reload(); await page.waitForFunction(() => window.__grimoire?.db);
     m = (await db()).maps[0];
     eq(m.name, 'Crypte'); eq(Object.keys(m.cells).length, 19); eq(m.tokens.length, 1);
-    await page.click('[data-tool="link"]');
+    await page.click('.map-tools [data-tool="link"]');
     await page.evaluate(() => window.scrollTo(0, 0)); const b3 = await page.locator('#map-canvas').boundingBox();
     await page.mouse.move(b3.x + 5 * 24 + 12, b3.y + 3 * 24 + 12); await page.mouse.down(); await page.mouse.move(b3.x + 12 * 24 + 12, b3.y + 3 * 24 + 12, { steps: 2 });
     eq(await page.textContent('#map-dim'), 'Trait de liaison : 7 cases · 7 m');
     await page.mouse.up();
     eq((await db()).maps[0].links.length, 1, 'connecteur enregistré');
-    await page.click('[data-tool="portal"]');
+    await page.click('.map-tools [data-tool="portal"]');
     await clickCell(2, 3);
     await page.selectOption('[data-change="map-portal-target"]', '+');
     let all = (await db()).maps;
@@ -355,7 +363,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.click('.map-legend [data-action="map-open"]');
     eq(await page.inputValue('#map-select'), all[1].id, 'le connecteur ouvre le plan de destination');
     await page.click(`.map-graph [data-action="map-open"][data-id="${all[0].id}"]`);
-    await page.click('[data-tool="pan"]');
+    await page.click('.map-tools [data-tool="pan"]');
     await clickCell(2, 3);
     eq(await page.inputValue('#map-select'), all[1].id, 'outil Déplacer : toucher le connecteur ouvre la destination');
     await page.click(`.map-graph [data-action="map-open"][data-id="${all[0].id}"]`);

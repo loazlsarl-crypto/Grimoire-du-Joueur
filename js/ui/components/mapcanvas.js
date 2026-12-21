@@ -143,5 +143,6 @@ export function drawMap(canvas, m, cell, { preview = null, scale = window.device
 
 // État de l'éditeur, lu dans ctx.ui (partagé entre l'écran et les actions des plans).
 export const currentMap = ({ db, ui }) => db.maps.find((m) => m.id === ui.mapId) || db.maps[0] || null;
-export const currentTool = ({ ui }) => ui.mapTool || 'room';
+// Par défaut « Déplacer » : rien ne se dessine tant qu'un outil n'a pas été choisi.
+export const currentTool = ({ ui }) => ui.mapTool || 'pan';
 export const cellSize = ({ ui }) => ui.mapCell || (window.innerWidth < 760 ? 26 : 24);
