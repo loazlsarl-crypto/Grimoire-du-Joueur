@@ -169,12 +169,29 @@ export function recoverAll(magic) {
 // ---------- dés ----------
 export function rollDice({ sides, count = 1, mod = 0 }, rng = Math.random) {
   sides = Math.trunc(Number(sides)); count = Math.trunc(Number(count)); mod = Math.trunc(Number(mod) || 0);
-  if (![4, 6, 8, 10, 12, 20, 100].includes(sides)) throw new Error('Dé non supporté');
+  if (![2, 3, 4, 6, 8, 10, 12, 20, 100].includes(sides)) throw new Error('Dé non supporté'); // D2 et D3 : dégâts de certaines armes
   if (!(count >= 1 && count <= 100)) throw new Error('Nombre de dés invalide (1 à 100)');
   const rolls = Array.from({ length: count }, () => 1 + Math.floor(rng() * sides));
   const sum = rolls.reduce((a, b) => a + b, 0);
   return { sides, count, mod, rolls, total: sum + mod,
     label: `${count}d${sides}${mod ? (mod > 0 ? '+' + mod : mod) : ''}` };
+}
+
+// Dés de dégâts lus dans le texte de l'arme : « 1d8 », « 2D4+1 », ou une plage du livre :
+// « 1-8 » → 1d8, « 2-8 » → 2d4, « 2-7 » → 1d6+1. null si le texte ne se lit pas comme des dés.
+export function damageDice(text) {
+  const t = String(text ?? '').trim().toLowerCase().replace(/\s+/g, '').replace(/[–—]/g, '-');
+  const ok = (s) => [2, 3, 4, 6, 8, 10, 12, 20, 100].includes(s);
+  if (/^\d+$/.test(t) && Number(t) >= 1) return { count: 0, sides: 0, mod: Number(t) }; // dégât fixe
+  let m = t.match(/^(\d*)d(\d+)([+-]\d+)?$/);
+  if (m) { const count = Number(m[1] || 1), sides = Number(m[2]), mod = Number(m[3] || 0); return ok(sides) && count >= 1 && count <= 100 ? { count, sides, mod } : null; }
+  m = t.match(/^(\d+)-(\d+)$/);
+  if (!m) return null;
+  const a = Number(m[1]), b = Number(m[2]);
+  if (a < 1 || b <= a) return null;
+  if (b % a === 0 && ok(b / a)) return { count: a, sides: b / a, mod: 0 };
+  if (ok(b - a + 1)) return { count: 1, sides: b - a + 1, mod: a - 1 };
+  return null;
 }
 
 // ---------- journal ----------

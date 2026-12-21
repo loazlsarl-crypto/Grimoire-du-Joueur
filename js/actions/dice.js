@@ -1,5 +1,5 @@
 // Jets de dés : dés libres, armes, compétences, talents de voleur. Résultats bruts, le MJ tranche.
-import { parseNum, rollDice, weaponTaco, competenceTotal, thiefTotal, isEmpty, fmt } from '../rules/calc.js';
+import { parseNum, rollDice, weaponTaco, weaponDmg, damageDice, competenceTotal, thiefTotal, isEmpty, fmt } from '../rules/calc.js';
 import { COMPETENCES } from '../data/catalog.js';
 import { openDialog, toast } from '../ui/dialogs.js';
 import { rollHtml } from '../ui/components/roll.js';
@@ -33,7 +33,23 @@ export const actions = {
     const t = weaponTaco(w, c.combat, c.classData.warrior.masteries.find((m) => m.id === w.masteryId));
     const r = rollDice({ sides: 20 });
     const note = isEmpty(t.value) ? 'TACO non renseigné.' : `Convention : CA touchée = TACO final (${t.value}) − jet = ${t.value - r.total}. Le MJ tranche.`;
-    show(ctx, { ...r, context: w.name || 'Arme', note });
+    show(ctx, { ...r, context: (w.name || 'Arme') + ' · toucher', note });
+  },
+
+  // Dégâts : dés de l'arme (« 1-8 » → 1d8) + bonus de Force et de magie saisis sur l'arme.
+  'roll-damage'(b, ctx) {
+    const c = ctx.c;
+    const w = c.combat.weapons.find((x) => x.id === b.dataset.id);
+    if (!w) return;
+    const large = b.dataset.size === 'l';
+    const text = large ? w.dmgL : w.dmgSM;
+    const d = damageDice(text);
+    if (!d) { toast('Dégâts non lisibles comme des dés (ex. 1-8 ou 1d8).'); return; }
+    const bonus = weaponDmg(w).value || 0;
+    const r = d.count ? rollDice({ sides: d.sides, count: d.count, mod: d.mod + bonus })
+      : { sides: 0, count: 0, mod: d.mod + bonus, rolls: [], total: d.mod + bonus, label: 'Dégât fixe' };
+    const minimum = r.total < 1 ? ' Minimum 1 point de dégâts, sauf règle contraire du MJ.' : '';
+    show(ctx, { ...r, context: `${w.name || 'Arme'} · dégâts ${large ? 'G' : 'P/M'}`, note: `Dégâts ${text}${bonus ? ` ${bonus > 0 ? '+' : ''}${bonus} (Force et magie)` : ''}.${minimum}` });
   },
 
   'roll-skill'(b, ctx) {

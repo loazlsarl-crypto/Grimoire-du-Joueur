@@ -450,3 +450,23 @@ test('plans : deux salles fusionnées d’un ancien plan se séparent en retraç
   assert.equal(roomWalls(m).length, 6, 'mur de 6 cases entre les deux salles');
   assert.equal(Object.keys(m.cells).length, 12 * 9 + 36, 'aucune case ajoutée ni perdue');
 });
+
+import { damageDice } from '../js/rules/calc.js';
+
+test('armes : dés de dégâts lus depuis le livre ou en notation de dés', () => {
+  assert.deepEqual(damageDice('1-8'), { count: 1, sides: 8, mod: 0 }, 'cimeterre : D8');
+  assert.deepEqual(damageDice('1-12'), { count: 1, sides: 12, mod: 0 });
+  assert.deepEqual(damageDice('2-8'), { count: 2, sides: 4, mod: 0 });
+  assert.deepEqual(damageDice('3-18'), { count: 3, sides: 6, mod: 0 });
+  assert.deepEqual(damageDice('2-7'), { count: 1, sides: 6, mod: 1 });
+  assert.deepEqual(damageDice('1D6+1'), { count: 1, sides: 6, mod: 1 });
+  assert.deepEqual(damageDice(' d4 '), { count: 1, sides: 4, mod: 0 });
+  assert.deepEqual(damageDice('1-3'), { count: 1, sides: 3, mod: 0 });
+  assert.deepEqual(damageDice('3-9'), { count: 3, sides: 3, mod: 0 });
+  assert.deepEqual(damageDice('1'), { count: 0, sides: 0, mod: 1 }, 'dégât fixe');
+  for (const bad of ['', null, '-', '1-1', '1-7', 'spécial', '1d7', '0-4']) assert.equal(damageDice(bad), null, String(bad));
+  const melee = WEAPON_GROUPS[0].items, cim = melee.find((w) => w.name === 'Cimeterre');
+  assert.deepEqual([cim.dmgSM, cim.dmgL], ['1-8', '1-8']);
+  const unreadable = WEAPON_GROUPS.flatMap((g) => g.items).flatMap((w) => [w.dmgSM, w.dmgL]).filter((t) => t && !['—', '-'].includes(t) && !damageDice(t)); // « - » : arme sans dégâts propres
+  assert.deepEqual([...new Set(unreadable)], [], 'tous les dégâts de la table se lisent');
+});

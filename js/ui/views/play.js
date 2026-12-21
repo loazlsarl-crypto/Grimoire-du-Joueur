@@ -5,7 +5,7 @@ import { esc, ico } from '../dom.js';
 import { preparedList } from '../components/spells.js';
 import { historyList } from '../components/history.js';
 import { hpWidget, hpOutputs } from '../components/hp.js';
-import { rollHtml } from '../components/roll.js';
+import { rollHtml, weaponRollButtons } from '../components/roll.js';
 import { COMPETENCES, chosenTalents } from '../../data/catalog.js';
 
 export const title = 'Partie';
@@ -31,7 +31,7 @@ export function render(c, ctx) {
       <div><b>${esc(w.name || 'Arme sans nom')}</b><small class="detail">TACO ${esc(fmt(r.value))} · Dégâts ${esc(w.dmgSM || '—')} / ${esc(w.dmgL || '—')}${weaponDmg(w).value ? ` (${weaponDmg(w).value > 0 ? '+' : ''}${weaponDmg(w).value})` : ''}${w.attacks ? ' · ' + esc(w.attacks) + ' att./rd' : ''}</small></div>
       <div class="w-btns">
         ${!isEmpty(w.ammo) ? `<span class="ammo">Mun. <b data-out="ammo:${esc(w.id)}">${esc(w.ammo)}</b></span><button type="button" class="btn small" data-action="ammo-use" data-id="${esc(w.id)}"${Number(w.ammo) <= 0 ? ' disabled' : ''}>−1</button>` : ''}
-        <button type="button" class="btn small primary" data-action="roll-weapon" data-id="${esc(w.id)}">${ico('die')} Jet D20</button>
+        ${weaponRollButtons(w, { primary: true })}
       </div></li>`;
   }).join('') : '<li class="empty">Aucune arme équipée. Cochez « Équipée » dans l’écran Combat.</li>';
 

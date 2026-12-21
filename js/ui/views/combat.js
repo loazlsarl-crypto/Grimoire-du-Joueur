@@ -3,6 +3,7 @@ import { AC_PARTS, SAVES } from '../../data/model.js';
 import { tacoEffective, acTotal, acRear, saveFinal, weaponTaco, weaponHit, weaponDmg, fmt } from '../../rules/calc.js';
 import { esc, field, calcField, section, list, ico } from '../dom.js';
 import { hpWidget } from '../components/hp.js';
+import { weaponRollButtons } from '../components/roll.js';
 
 export const title = 'Combat';
 
@@ -31,7 +32,7 @@ function weaponRow(w, p, c) {
     </div>
     <div class="row-actions">
       ${field(p + '.equipped', w.equipped, { kind: 'check', label: 'Équipée' })}
-      <button type="button" class="btn small" data-action="roll-weapon" data-id="${esc(w.id)}">${ico('die')} Jet D20</button>
+      ${weaponRollButtons(w)}
     </div>`;
 }
 
