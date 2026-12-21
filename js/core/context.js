@@ -12,6 +12,8 @@ export const ctx = {
   route: 'accueil',    // écran affiché
   routes: [],          // écrans déclarés (voir app.js)
   ui: { secState: {} }, // état d'interface non enregistré (filtres, outil de dessin, dernier jet…)
+  cloud: null,         // sauvegarde en ligne (voir cloud.js)
+  onSaved: null,       // appelé après chaque enregistrement local réussi
 
   // personnage actif
   get c() { return ctx.db?.characters.find((c) => c.id === ctx.db.activeCharacterId) || null; },
@@ -37,7 +39,7 @@ export const ctx = {
     if (!dirty) return saving;
     dirty = false;
     saving = saving.then(() => ctx.storage.save(ctx.db))
-      .then(() => ctx.setStatus('ok', 'Enregistré'))
+      .then(() => { ctx.setStatus('ok', 'Enregistré'); ctx.onSaved?.(); })
       .catch((e) => { console.error(e); dirty = true; ctx.setStatus('err', 'Erreur d’enregistrement'); });
     return saving;
   },

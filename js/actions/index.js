@@ -10,5 +10,6 @@ import * as inventory from './inventory.js';
 import * as magic from './magic.js';
 import * as maps from './maps.js';
 import * as backup from './backup.js';
+import * as cloud from './cloud.js';
 
-export const ACTION_MODULES = { navigation, characters, rows, sheet, combat, dice, inventory, magic, maps, backup };
+export const ACTION_MODULES = { navigation, characters, rows, sheet, combat, dice, inventory, magic, maps, backup, cloud };

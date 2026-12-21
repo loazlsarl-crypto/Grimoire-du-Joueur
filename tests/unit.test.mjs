@@ -377,8 +377,9 @@ test('plans : deux salles collées gardent un mur, une porte posée contre ce mu
   const walls = roomWalls(m);
   assert.deepEqual(walls.map((w) => `${w.x},${w.y},${w.side}`).sort(), ['2,0,e', '2,1,e'], 'mur sur le bord commun seulement');
   applyShape(m, 'room', 1, 1, 4, 4);
-  assert.equal(m.rooms['1,1'], m.rooms['0,0'], 'une case déjà dans une pièce lui reste');
-  assert.notEqual(m.rooms['1,3'], m.rooms['0,0']);
+  assert.notEqual(m.rooms['1,1'], m.rooms['0,0'], 'tracée par-dessus, la nouvelle salle prend les cases recouvertes');
+  assert.equal(m.rooms['1,3'], m.rooms['1,1']);
+  assert.ok(roomWalls(m).some((w) => w.x === 0 && w.y === 1 && w.side === 'e'), 'mur entre l’ancienne et la nouvelle salle');
   applyShape(m, 'corridor', 6, 0, 9, 0);
   assert.equal(m.rooms['6,0'], undefined, 'un couloir ne forme pas de pièce');
   assert.ok(!roomWalls(m).some((w) => w.x === 5 && w.y === 0 && w.side === 'e'), 'pas de mur entre une pièce et un couloir');
@@ -409,4 +410,43 @@ test('plans : un ancien plan reçoit ses pièces, une salle tracée à côté ga
   applyShape(old, 'room', 5, 0, 7, 2);
   assert.deepEqual(roomWalls(old).map((w) => `${w.x},${w.y},${w.side}`).sort(), ['4,1,e', '7,0,e', '7,1,e'], 'murs avec le couloir et la salle voisins');
   assert.equal(normalizeMap(old).rooms['5,0'], old.rooms['5,0'], 'pièces conservées ensuite, sans nouvelle répartition');
+});
+
+import { mergeDatabases, sameData, cloudPayload } from '../js/data/sync.js';
+import { markDeleted } from '../js/data/model.js';
+
+test('sauvegarde en ligne : fusion par date de modification, suppressions respectées', () => {
+  const a = newDatabase(), b = newDatabase();
+  const c1 = newCharacter({ name: 'Aldavar' }), c2 = newCharacter({ name: 'Brune' }), c3 = newCharacter({ name: 'Cael' });
+  c1.updatedAt = '2026-01-01T10:00:00.000Z'; c2.updatedAt = '2026-01-01T10:00:00.000Z'; c3.updatedAt = '2026-01-02T10:00:00.000Z';
+  a.characters = [structuredClone(c1), structuredClone(c2)];
+  b.characters = [structuredClone(c1), structuredClone(c3)];
+  b.characters[0].identity.name = 'Aldavar le Gris'; b.characters[0].updatedAt = '2026-01-03T10:00:00.000Z';
+  const m = mergeDatabases(a, cloudPayload(b));
+  assert.deepEqual(m.characters.map((c) => c.identity.name), ['Aldavar le Gris', 'Brune', 'Cael'], 'version la plus récente, personnages des deux côtés');
+  assert.equal(a.characters[0].identity.name, 'Aldavar', 'la base locale n’est pas modifiée');
+  // suppression sur un appareil : ne revient pas
+  markDeleted(m, c2.id); m.characters = m.characters.filter((c) => c.id !== c2.id);
+  const back = mergeDatabases(a, cloudPayload(m));
+  assert.ok(!back.characters.some((c) => c.id === c2.id), 'personnage supprimé ailleurs retiré ici');
+  // modifié après la suppression : conservé
+  const later = structuredClone(a); later.characters[1].updatedAt = '2099-01-01T00:00:00.000Z';
+  assert.ok(mergeDatabases(later, cloudPayload(m)).characters.some((c) => c.id === c2.id), 'modifié après la suppression : gardé');
+  // plans
+  const p = newMap({ name: 'Crypte' }); p.updatedAt = '2026-01-01T00:00:00.000Z';
+  const withMap = newDatabase(); withMap.maps = [p];
+  assert.equal(mergeDatabases(newDatabase(), cloudPayload(withMap)).maps[0].name, 'Crypte');
+  assert.ok(sameData(m, mergeDatabases(m, cloudPayload(m))), 'fusion avec soi-même : rien ne change');
+  assert.equal(mergeDatabases(a, null).characters.length, 2, 'copie en ligne vide');
+});
+
+test('plans : deux salles fusionnées d’un ancien plan se séparent en retraçant l’une d’elles', () => {
+  const cells = {};
+  for (let x = 0; x < 12; x++) for (let y = 0; y < 9; y++) cells[x + ',' + y] = 'floor';   // salle 12 × 9
+  for (let x = 12; x < 18; x++) for (let y = 3; y < 9; y++) cells[x + ',' + y] = 'floor';  // salle 6 × 6 collée
+  const m = normalizeMap({ name: 'Capture', cells, tokens: [], links: [] });
+  assert.equal(roomWalls(m).length, 0, 'converties en une seule pièce');
+  assert.equal(applyShape(m, 'room', 12, 3, 17, 8), 36, 'retracer la 6 × 6 par-dessus');
+  assert.equal(roomWalls(m).length, 6, 'mur de 6 cases entre les deux salles');
+  assert.equal(Object.keys(m.cells).length, 12 * 9 + 36, 'aucune case ajoutée ni perdue');
 });

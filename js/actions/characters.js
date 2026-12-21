@@ -1,5 +1,5 @@
 // Personnages : création, ouverture, duplication, archivage, suppression, portrait.
-import { newCharacter, cloneCharacter, CLASSES } from '../data/model.js';
+import { newCharacter, cloneCharacter, CLASSES, markDeleted } from '../data/model.js';
 import { shrinkImage } from '../data/storage.js';
 import { esc } from '../ui/dom.js';
 import { openDialog, confirmDialog, toast } from '../ui/dialogs.js';
@@ -49,6 +49,7 @@ export const actions = {
     const ok = await confirmDialog('Supprimer définitivement ?', `« ${c.identity.name || 'Sans nom'} » sera supprimé de cet appareil. Pensez à l’exporter avant si besoin. Cette action est irréversible.`, { ok: 'Supprimer', danger: true });
     if (!ok) return;
     db.characters.splice(i, 1);
+    markDeleted(db, c.id);
     if (db.activeCharacterId === c.id) db.activeCharacterId = db.characters.find((x) => !x.archived)?.id ?? db.characters[0]?.id ?? null;
     await ctx.portraits.dropIfUnused(c.identity.portraitId);
     ctx.save(); ctx.render();

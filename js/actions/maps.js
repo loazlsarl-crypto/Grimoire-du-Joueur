@@ -1,6 +1,6 @@
 // Plans de donjon : gestion des plans, outils, annulation, export PNG et impression.
 import { newMap, cloneMap, noteNumbers, mapGraph, unlinkMap, pushUndo, popUndo, contentBounds, extentLabel } from '../data/maps.js';
-import { nowIso } from '../data/model.js';
+import { nowIso, markDeleted } from '../data/model.js';
 import { openDialog, confirmDialog, toast } from '../ui/dialogs.js';
 import { buildMapPrint } from '../ui/print.js';
 import { drawMap, currentMap, cellSize, CELL_MIN, CELL_MAX } from '../ui/components/mapcanvas.js';
@@ -70,6 +70,7 @@ export const actions = {
     const m = currentMap(ctx);
     if (!m || !(await confirmDialog('Supprimer ce plan ?', `« ${m.name} » sera supprimé définitivement.`, { ok: 'Supprimer', danger: true }))) return;
     ctx.db.maps.splice(ctx.db.maps.indexOf(m), 1);
+    markDeleted(ctx.db, m.id);
     unlinkMap(ctx.db.maps, m.id);
     if (ctx.ui.mapUndo) delete ctx.ui.mapUndo[m.id];
     open(ctx, ctx.db.maps[0]);

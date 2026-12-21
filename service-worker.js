@@ -1,5 +1,5 @@
 // Service worker : cache local versionné des ressources statiques (fonctionnement hors réseau).
-const VERSION = 'grimoire-v1.11.0';
+const VERSION = 'grimoire-v1.12.0';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/actions/backup.js',
@@ -13,6 +13,7 @@ const ASSETS = [
   './js/actions/navigation.js',
   './js/actions/rows.js',
   './js/actions/sheet.js',
+  './js/actions/cloud.js',
   './js/app.js',
   './js/core/context.js',
   './js/core/events.js',
@@ -20,11 +21,14 @@ const ASSETS = [
   './js/core/files.js',
   './js/core/portraits.js',
   './js/core/shell.js',
+  './js/core/cloud.js',
   './js/data/catalog.js',
   './js/data/maps.js',
   './js/data/model.js',
   './js/data/rulebook.js',
   './js/data/storage.js',
+  './js/data/cloud-config.js',
+  './js/data/sync.js',
   './js/rules/calc.js',
   './js/ui/components/history.js',
   './js/ui/components/hp.js',

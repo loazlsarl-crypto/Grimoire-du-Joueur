@@ -447,6 +447,83 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     ok(await page.evaluate(() => +document.querySelector('#map-canvas').dataset.cell) < before, 'Ctrl + molette zoome le plan');
   });
 
+  console.log('Sauvegarde en ligne');
+  await check('deux appareils, un compte : création, synchronisation, suppression, erreurs', async () => {
+    // faux serveur Supabase : comptes, jetons et table grimoire_saves en mémoire
+    const users = {}, rows = {};
+    const session = (u) => ({ access_token: 'tok-' + u.id, refresh_token: 'ref-' + u.id, expires_in: 3600, user: { id: u.id, email: u.email } });
+    const mock = async (route) => {
+      const req = route.request(), url = new URL(req.url()), body = req.postData() ? JSON.parse(req.postData()) : {};
+      const json = (status, data) => route.fulfill({ status, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: data === undefined ? '' : JSON.stringify(data) });
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' } });
+      const auth = (req.headers().authorization || '').replace('Bearer tok-', '');
+      if (url.pathname === '/auth/v1/signup') {
+        if (users[body.email]) return json(422, { msg: 'User already registered' });
+        users[body.email] = { id: 'u' + (Object.keys(users).length + 1), email: body.email, password: body.password };
+        return json(200, session(users[body.email]));
+      }
+      if (url.pathname === '/auth/v1/token') {
+        const u = users[body.email];
+        return u && u.password === body.password ? json(200, session(u)) : json(400, { error: 'invalid_grant', error_description: 'Invalid login credentials' });
+      }
+      if (url.pathname === '/auth/v1/logout') return json(204);
+      if (url.pathname === '/rest/v1/grimoire_saves') {
+        if (!auth) return json(401, { message: 'JWT expired' });
+        if (req.method() === 'GET') return json(200, rows[auth] ? [rows[auth]] : []);
+        if (body.user_id !== auth) return json(403, { message: 'row-level security' });
+        rows[auth] = { data: body.data, updated_at: body.updated_at };
+        return json(201);
+      }
+      return json(404, { message: 'inconnu' });
+    };
+    const device = async () => {
+      const cx = await browser.newContext({ viewport: { width: 1000, height: 900 } });
+      await cx.addInitScript(() => localStorage.setItem('grimoire-cloud-config', JSON.stringify({ url: 'https://cloud.test', key: 'sb_publishable_test' })));
+      await cx.route('https://cloud.test/**', mock);
+      const p = await cx.newPage();
+      await p.goto(BASE + '#sauvegardes'); await p.waitForFunction(() => window.__grimoire?.db);
+      return { cx, p };
+    };
+    const state = (p) => p.locator('.cloud-state').getAttribute('data-state');
+    const synced = (p) => p.waitForFunction(() => window.__grimoire.cloud.state === 'ok' && !window.__grimoire.cloud.busy, null, { timeout: 10000 });
+    const names = (p) => p.evaluate(() => window.__grimoire.db.characters.map((c) => c.identity.name).sort().join());
+    const A = await device(), B = await device();
+    try {
+      // appareil A : création du compte, envoi du personnage
+      await A.p.fill('#cloud-email', 'mj@exemple.fr'); await A.p.fill('#cloud-password', 'secret1');
+      await A.p.click('[data-action="cloud-signup"]'); await synced(A.p);
+      eq(await state(A.p), 'ok'); ok(/mj@exemple\.fr/.test(await A.p.textContent('#cloud-card')));
+      eq(rows.u1.data.characters.length, 1, 'personnage envoyé en ligne');
+      await A.p.evaluate(() => { location.hash = 'fiche'; });
+      await A.p.fill('[data-path="identity.name"]', 'Nyx');
+      await A.p.waitForFunction(() => window.__grimoire.cloud.lastSync && window.__grimoire.cloud.state === 'ok', null, { timeout: 10000 });
+      await A.p.waitForTimeout(3500);
+      eq(rows.u1.data.characters[0].identity.name, 'Nyx', 'modification envoyée automatiquement');
+      // appareil B : mauvais mot de passe, puis connexion et réception
+      await B.p.fill('#cloud-email', 'mj@exemple.fr'); await B.p.fill('#cloud-password', 'mauvais');
+      await B.p.click('[data-action="cloud-login"]'); await B.p.waitForTimeout(300);
+      ok(/incorrect/.test(await B.p.textContent('#cloud-card')), 'erreur de connexion en français');
+      await B.p.fill('#cloud-password', 'secret1'); await B.p.click('[data-action="cloud-login"]'); await synced(B.p);
+      eq(await names(B.p), ',Nyx', 'B reçoit Nyx et garde sa propre fiche');
+      eq(rows.u1.data.characters.length, 2, 'la fiche de B part en ligne');
+      await A.p.evaluate(() => { location.hash = 'sauvegardes'; }); await A.p.waitForTimeout(150);
+      await A.p.click('[data-action="cloud-sync"]'); await synced(A.p);
+      eq(await names(A.p), ',Nyx', 'A reçoit la fiche de B');
+      // suppression sur B : disparaît aussi sur A
+      const nyx = await B.p.evaluate(() => window.__grimoire.db.characters.find((c) => c.identity.name === 'Nyx').id);
+      await B.p.evaluate(() => { location.hash = 'accueil'; }); await B.p.waitForTimeout(150);
+      await B.p.click(`[data-action="del-char"][data-id="${nyx}"]`); await B.p.locator('.modal .btn', { hasText: 'Supprimer' }).click();
+      await B.p.waitForTimeout(3500); await synced(B.p);
+      ok(!rows.u1.data.characters.some((c) => c.id === nyx) && rows.u1.data.deleted[nyx], 'suppression envoyée');
+      await A.p.click('[data-action="cloud-sync"]'); await synced(A.p);
+      eq(await names(A.p), '', 'Nyx supprimé aussi sur A');
+      // déconnexion : les données restent sur l'appareil
+      await A.p.click('[data-action="cloud-logout"]'); await A.p.locator('.modal .btn', { hasText: 'Se déconnecter' }).click(); await A.p.waitForTimeout(200);
+      ok(await A.p.locator('#cloud-email').isVisible(), 'formulaire de connexion après déconnexion');
+      eq(await A.p.evaluate(() => window.__grimoire.db.characters.length), 1, 'données gardées sur l’appareil');
+    } finally { await A.cx.close(); await B.cx.close(); }
+  });
+
   console.log('Sauvegarde');
   let exported;
   await check('export JSON fidèle puis import en remplacement', async () => {

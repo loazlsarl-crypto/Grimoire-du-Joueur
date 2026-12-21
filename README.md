@@ -184,3 +184,9 @@ Après chaque mise à jour, changer la version dans `service-worker.js` pour que
 
 
 Mises à jour : quand une nouvelle version est en ligne, l’application ouverte l’installe, enregistre les données puis se recharge d’elle-même (vérification aussi à chaque retour au premier plan).
+
+## Sauvegarde en ligne (Supabase, gratuit)
+
+Écran Sauvegardes → « Sauvegarde en ligne » : compte e-mail + mot de passe, puis synchronisation automatique des personnages et des plans entre les appareils du compte (quelques secondes après chaque modification, au retour dans l'application et au retour du réseau). Pour chaque personnage et chaque plan, la version modifiée le plus récemment l'emporte ; une suppression est mémorisée pour ne pas faire revenir l'élément. Les portraits et les réglages de la table restent sur chaque appareil. Sans compte, rien ne quitte l'appareil.
+
+Projet : `js/data/cloud-config.js` (URL du projet et clé publique « publishable », faite pour être visible). Table `grimoire_saves (user_id, data, updated_at)` protégée par des règles de sécurité : chaque compte ne lit et n'écrit que sa propre ligne. Code : `js/data/sync.js` (fusion, testée) et `js/core/cloud.js` (connexion et échanges, API REST, sans bibliothèque).

@@ -7,6 +7,7 @@
 //   js/ui         affichage : écrans (views), fragments partagés (components), dialogues, impression
 import { migrateDatabase, newCharacter, newDatabase } from './data/model.js';
 import { normalizeMap } from './data/maps.js';
+import { captureRedirect, startCloud } from './core/cloud.js';
 import { openStorage } from './data/storage.js';
 import { esc } from './ui/dom.js';
 import { ctx } from './core/context.js';
@@ -61,8 +62,10 @@ async function boot() {
     }
     await portraits.load();
     ctx.setStatus('ok', ctx.storage.kind.startsWith('mémoire') ? 'Non persistant' : 'Enregistré');
+    captureRedirect(); // retour d'un lien de confirmation ou de mot de passe reçu par e-mail
     if (first && !location.hash) location.replace('#fiche');
     onHash();
+    startCloud();
   } catch (e) {
     console.error(e);
     main().innerHTML = `<div class="banner err">Impossible de démarrer : ${esc(e.message)}</div>`;

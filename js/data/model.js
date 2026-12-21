@@ -156,7 +156,8 @@ export function newCharacter({ name = '', cls = 'warrior', player = '', campaign
 
 export function newDatabase() {
   return { app: APP_ID, schemaVersion: SCHEMA_VERSION, characters: [], activeCharacterId: null,
-    settings: { allowNegativeHp: false, negativeHpFloor: -10, clampHealToMax: true, round: 0 }, lastBackupAt: null, maps: [] };
+    settings: { allowNegativeHp: false, negativeHpFloor: -10, clampHealToMax: true, round: 0 }, lastBackupAt: null, maps: [],
+    deleted: {} }; // deleted : identifiant supprimé → date (pour que la synchronisation ne le fasse pas revenir)
 }
 
 // Fabriques de lignes de listes dynamiques.
@@ -273,10 +274,14 @@ export function migrateDatabase(raw) {
   const db = fillDefaults(isObj(raw) ? raw : {}, newDatabase());
   db.schemaVersion = SCHEMA_VERSION;
   db.maps = Array.isArray(db.maps) ? db.maps.filter(isObj) : [];
+  db.deleted = Object.fromEntries(Object.entries(isObj(db.deleted) ? db.deleted : {}).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
   db.characters = (Array.isArray(db.characters) ? db.characters : []).filter(isObj).map(normalizeCharacter);
   if (!db.characters.some((c) => c.id === db.activeCharacterId)) db.activeCharacterId = db.characters[0]?.id ?? null;
   return db;
 }
+
+// Suppression définitive d'un personnage ou d'un plan : mémorisée pour la synchronisation en ligne.
+export function markDeleted(db, id) { if (id) (db.deleted ||= {})[id] = nowIso(); }
 
 // ---------- export / import ----------
 export function buildExport(characters, { portraits = {}, scope = 'character', maps = [] } = {}) {

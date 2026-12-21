@@ -18,7 +18,7 @@ export const TERRAIN_IDS = TERRAINS.map((t) => t.id);
 
 // Formes tracées en glissant d'un point à un autre (la dimension s'affiche pendant le tracé).
 export const SHAPES = [
-  { id: 'room', label: 'Salle', hint: 'Glissez d’un coin à l’autre pour tracer une salle rectangulaire.' },
+  { id: 'room', label: 'Salle', hint: 'Glissez d’un coin à l’autre pour tracer une salle rectangulaire. Collée à une autre salle, un mur les sépare ; tracée par-dessus, elle devient une pièce à part.' },
   { id: 'round', label: 'Salle ronde', hint: 'Glissez pour tracer une salle ronde ou ovale.' },
   { id: 'corridor', label: 'Couloir', hint: 'Glissez du départ à l’arrivée : couloir d’une case de large, avec un coude.' },
   { id: 'link', label: 'Trait de liaison', hint: 'Glissez d’une salle à une autre pour les relier par un trait sur ce plan.' },
@@ -193,7 +193,8 @@ export function shapeCells(m, shape, x0, y0, x1, y1) {
 
 // Applique une forme : pose du sol, ou efface sol et symboles pour « wipe ». Retourne le nombre de cases modifiées.
 // Une salle (rectangulaire ou ronde) forme une pièce : collée à une autre pièce, un mur les sépare.
-// Les cases déjà prises par une autre pièce lui restent ; un couloir n'a pas de mur avec les pièces.
+// Tracée par-dessus une pièce existante, elle prend les cases qu'elle recouvre (ce qui sépare aussi
+// deux salles d'un ancien plan restées d'un seul tenant). Un couloir n'a pas de mur avec les pièces.
 export function applyShape(m, shape, x0, y0, x1, y1) {
   if (shape === 'link') return addLink(m, x0, y0, x1, y1) ? 1 : 0;
   const rooms = (m.rooms ||= {});
@@ -205,7 +206,9 @@ export function applyShape(m, shape, x0, y0, x1, y1) {
     if (shape === 'wipe') while ((l = linkAt(m, x, y))) { m.links.splice(m.links.indexOf(l), 1); n++; }
     if (shape !== 'wipe') {
       const painted = paint(m, x, y, 'floor');
-      if (room && !rooms[k]) { rooms[k] = room; n++; } else if (painted) n++;
+      const claimed = room && rooms[k] !== room;
+      if (claimed) rooms[k] = room;
+      if (painted || claimed) n++;
       continue;
     }
     const t = tokenAt(m, x, y);
