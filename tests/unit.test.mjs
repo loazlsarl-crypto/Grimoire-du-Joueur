@@ -533,3 +533,33 @@ test('classes : les 9 classes ont un onglet, une impression et une famille', () 
   assert.equal(n.identity.rules, 'book'); assert.equal(n.classData.paladin.layOnHands, '');
   assert.equal(normalizeCharacter({ ...newCharacter(), identity: { ...newCharacter().identity, rules: 'x' } }).identity.rules, 'book');
 });
+
+import { wallEdges, wallCorners } from '../js/data/maps.js';
+import { AMBIENCES, AMBIENCE_IDS, COMMON_MATERIALS } from '../js/data/ambiences.js';
+test('plans : angles détectés tout seuls', () => {
+  const at = (m) => Object.fromEntries(wallCorners(wallEdges(m)).filter((c) => !c.step).map((c) => [c.x + ',' + c.y, c.kind]));
+  const m = newMap(); applyShape(m, 'room', 0, 0, 3, 2);
+  assert.equal(wallEdges(m).length, 14, 'périmètre');
+  assert.deepEqual(at(m), { '0,0': 'corner', '4,0': 'corner', '0,3': 'corner', '4,3': 'corner' });
+  applyShape(m, 'room', 4, 0, 6, 2);
+  assert.equal(at(m)['4,0'], 'tee', 'mur mitoyen'); assert.equal(at(m)['4,3'], 'tee');
+  applyShape(m, 'room', 0, 3, 3, 5); applyShape(m, 'room', 4, 3, 6, 5);
+  assert.equal(at(m)['4,3'], 'cross', 'quatre pièces');
+  const jog = newMap(); applyShape(jog, 'room', 0, 0, 7, 3); applyShape(jog, 'corridor', 2, 4, 5, 4);
+  assert.equal(Object.keys(at(jog)).length, 8, 'un décrochement d’une case garde ses angles');
+  const round = newMap(); applyShape(round, 'round', 0, 0, 8, 8);
+  assert.ok(wallCorners(wallEdges(round)).some((c) => c.step), 'arrondi reconnu');
+  const solo = newMap(); applyShape(solo, 'corridor', 0, 0, 0, 0);
+  assert.equal(Object.keys(at(solo)).length, 4, 'une seule case');
+});
+
+test('plans : ambiance', () => {
+  assert.equal(newMap().ambience, 'dungeon');
+  assert.equal(normalizeMap({ cells: {} }).ambience, 'classic', 'ancien plan inchangé');
+  assert.equal(normalizeMap({ ambience: '<b>' }).ambience, 'classic');
+  assert.equal(normalizeMap(JSON.parse(JSON.stringify(newMap({ ambience: 'ice' })))).ambience, 'ice');
+  assert.equal(cloneMap(newMap({ ambience: 'cave' })).ambience, 'cave');
+  assert.equal(new Set(AMBIENCE_IDS).size, AMBIENCES.length);
+  for (const a of AMBIENCES.slice(1)) for (const k of ['floor', 'wall', 'rock', 'door', 'water']) assert.match(a[k][1], /^#[0-9a-f]{6}$/, a.id + ' ' + k);
+  for (const t of TERRAIN_IDS) assert.ok(AMBIENCES[1][t] || COMMON_MATERIALS[t], 'matière du terrain ' + t);
+});

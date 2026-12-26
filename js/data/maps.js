@@ -1,5 +1,6 @@
 // Plans de donjon : modèle et opérations pures (testables sous Node).
 import { uid, nowIso } from './model.js';
+import { AMBIENCE_IDS, DEFAULT_AMBIENCE } from './ambiences.js';
 
 // Un plan n'a pas de taille fixe : la zone dessinée (sols, salles, symboles) le délimite.
 // Seule une borne de sécurité évite des coordonnées absurdes.
@@ -45,9 +46,9 @@ export const SYMBOLS = SYMBOL_GROUPS.flatMap((g) => g.symbols);
 export const SYMBOL_IDS = SYMBOLS.map((s) => s.id);
 export const DEFAULT_SCALE = 1; // mètres par case
 
-export function newMap({ name = 'Nouveau plan' } = {}) {
+export function newMap({ name = 'Nouveau plan', ambience = DEFAULT_AMBIENCE } = {}) {
   const t = nowIso();
-  return { id: uid(), name, cells: {}, rooms: {}, tokens: [], links: [], notes: '', scale: DEFAULT_SCALE, createdAt: t, updatedAt: t };
+  return { id: uid(), name, ambience, cells: {}, rooms: {}, tokens: [], links: [], notes: '', scale: DEFAULT_SCALE, createdAt: t, updatedAt: t };
 }
 
 export function normalizeMap(raw) {
@@ -55,6 +56,7 @@ export function normalizeMap(raw) {
   const out = {
     id: typeof m.id === 'string' && m.id ? m.id : uid(),
     name: typeof m.name === 'string' ? m.name : 'Plan',
+    ambience: AMBIENCE_IDS.includes(m.ambience) ? m.ambience : 'classic', // plan d'avant les ambiances : aspect inchangé
     cells: {}, rooms: {}, tokens: [], links: [],
     notes: typeof m.notes === 'string' ? m.notes : '',
     scale: typeof m.scale === 'number' && m.scale > 0 && m.scale <= 1000 ? m.scale : DEFAULT_SCALE,
@@ -243,6 +245,49 @@ export function roomWalls(m) {
     const [x, y] = k.split(',').map(Number); const r = roomOf(m, x, y);
     if (!r) continue;
     for (const [side, dx, dy] of SIDES.slice(0, 2)) { const o = roomOf(m, x + dx, y + dy); if (o && o !== r) out.push({ x, y, side }); }
+  }
+  return out;
+}
+
+// Tous les murs du plan, en arêtes de la grille : { x, y, d } part du sommet (x, y) vers la droite (« h »)
+// ou vers le bas (« v »). Murs extérieurs (sol contre roche) et murs entre deux pièces.
+export function wallEdges(m) {
+  const out = [];
+  for (const k of Object.keys(m.cells)) {
+    const [x, y] = k.split(',').map(Number);
+    if (!cellAt(m, x, y - 1)) out.push({ x, y, d: 'h' });
+    if (!cellAt(m, x, y + 1)) out.push({ x, y: y + 1, d: 'h' });
+    if (!cellAt(m, x - 1, y)) out.push({ x, y, d: 'v' });
+    if (!cellAt(m, x + 1, y)) out.push({ x: x + 1, y, d: 'v' });
+  }
+  for (const w of roomWalls(m)) out.push(w.side === 'e' ? { x: w.x + 1, y: w.y, d: 'v' } : { x: w.x, y: w.y + 1, d: 'h' });
+  return out;
+}
+
+// Détection des angles : sommets où les murs tournent (« corner »), se rejoignent (« tee », « cross »)
+// ou s'arrêtent (« end »). Les marches d'une salle ronde (angles alternés à une case) sont marquées
+// step : elles suivent un arrondi, sans pierre d'angle.
+export function wallCorners(edges) {
+  const arms = new Map(); // sommet → [droite, bas, gauche, haut]
+  const arm = (x, y, i) => { const k = key(x, y); if (!arms.has(k)) arms.set(k, [false, false, false, false]); arms.get(k)[i] = true; };
+  for (const e of edges) {
+    if (e.d === 'h') { arm(e.x, e.y, 0); arm(e.x + 1, e.y, 2); } else { arm(e.x, e.y, 1); arm(e.x, e.y + 1, 3); }
+  }
+  const out = [];
+  const isTurn = (a) => a && a.filter(Boolean).length === 2 && a[0] !== a[2];
+  // marche voisine : angle à une case de là, tourné dans l'autre sens
+  const stairs = (x, y) => {
+    const a = arms.get(key(x, y)); const dx = a[0] ? 1 : -1, dy = a[1] ? 1 : -1;
+    const along = arms.get(key(x + dx, y)), down = arms.get(key(x, y + dy));
+    return [isTurn(along) && along[dy > 0 ? 3 : 1] && [x + dx, y], isTurn(down) && down[dx > 0 ? 2 : 0] && [x, y + dy]].filter(Boolean);
+  };
+  for (const [k, a] of arms) {
+    const n = a.filter(Boolean).length; const [x, y] = k.split(',').map(Number);
+    if (n === 2 && !isTurn(a)) continue; // mur droit
+    const kind = n === 1 ? 'end' : n === 2 ? 'corner' : n === 3 ? 'tee' : 'cross';
+    // au moins trois marches de suite : c'est un arrondi ; un simple décrochement garde ses pierres d'angle
+    const next = kind === 'corner' ? stairs(x, y) : [];
+    out.push({ x, y, kind, step: next.length === 2 || (next.length === 1 && stairs(...next[0]).length === 2) });
   }
   return out;
 }

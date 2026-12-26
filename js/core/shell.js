@@ -19,7 +19,7 @@ const current = () => ctx.routes.find((r) => r.id === ctx.route) || ctx.routes[0
 export function renderNav() {
   const c = ctx.c, db = ctx.db;
   const link = (r, label) => `<a href="#${r.id}" class="${ctx.route === r.id ? 'on' : ''}"${ctx.route === r.id ? ' aria-current="page"' : ''}>${ico(r.icon)}<span>${label}</span></a>`;
-  $('#side-nav').innerHTML = `<ul>${ctx.routes.map((r) => `<li>${link(r, r.label)}</li>`).join('')}</ul>`;
+  $('#side-nav').innerHTML = `<ul>${ctx.routes.filter((r) => !r.parent).map((r) => `<li>${link(r, r.label)}</li>`).join('')}</ul>`;
   $('#bottom-nav').innerHTML = bottom.map((id) => { const r = ctx.routes.find((x) => x.id === id); return link(r, r.short || r.label); }).join('')
     + `<button type="button" data-action="more" class="${bottom.includes(ctx.route) ? '' : 'on'}" aria-haspopup="dialog">${ico('more')}<span>Plus</span></button>`;
   const opts = db.characters.filter((x) => !x.archived || x.id === db.activeCharacterId)

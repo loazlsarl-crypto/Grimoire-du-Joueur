@@ -312,6 +312,11 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.click('[data-action="map-new"]');
     await page.fill('#nm-name', 'Crypte');
     await confirmModal('Créer');
+    await page.waitForSelector('.studio');
+    await page.click('[data-action="map-ambience"][data-id="classic"], [data-tab="ambience"]');
+    await page.click('[data-action="map-ambience"][data-id="classic"]');
+    await page.click('[data-action="studio-close"]');
+    await page.waitForSelector('#map-select');
     // point écran du centre d'une case du plan (coordonnées libres, négatives comprises) ; fait défiler au besoin
     const cellPt = (cx, cy) => page.evaluate(([cx, cy]) => {
       const c = document.querySelector('#map-canvas'), s = document.querySelector('#map-scroll');
@@ -407,6 +412,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     try {
       await tp.goto(BASE + '#plans'); await tp.waitForFunction(() => window.__grimoire?.db);
       await tp.click('[data-action="map-new"]'); await tp.locator('.modal .btn', { hasText: 'Créer' }).click();
+      await tp.waitForSelector('.studio'); await tp.click('[data-action="studio-close"]'); await tp.waitForSelector('#map-select');
       await tp.evaluate(() => { const g = window.__grimoire, m = g.db.maps[0]; for (let x = 0; x < 10; x++) for (let y = 0; y < 6; y++) m.cells[x + ',' + y] = 'floor'; g.render(); });
       await tp.click('.map-trace [data-tool="room"]');
       await tp.locator('#map-scroll').evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -445,6 +451,43 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.keyboard.down('Control'); await page.mouse.wheel(0, 200); await page.keyboard.up('Control');
     await page.waitForTimeout(400);
     ok(await page.evaluate(() => +document.querySelector('#map-canvas').dataset.cell) < before, 'Ctrl + molette zoome le plan');
+  });
+
+  await check('atelier plein écran : ambiance, tracé, angles, retour', async () => {
+    await go('plans');
+    await page.click('[data-action="map-new"]');
+    await page.fill('#nm-name', 'Grotte');
+    await page.locator('.amb-pick .amb', { hasText: 'Caverne' }).click();
+    await confirmModal('Créer');
+    await page.waitForSelector('.studio');
+    const cur = async () => (await db()).maps.find((x) => x.name === 'Grotte');
+    eq((await cur()).ambience, 'cave', 'ambiance choisie à la création');
+    ok(await page.evaluate(() => { const r = document.querySelector('.studio').getBoundingClientRect(); return r.width === innerWidth && r.height === innerHeight; }), 'plein écran');
+    const bb = await page.locator('#map-scroll').boundingBox();
+    const drag = async () => { await page.mouse.move(bb.x + 100, bb.y + 100); await page.mouse.down(); await page.mouse.move(bb.x + 200, bb.y + 180); await page.mouse.move(bb.x + 260, bb.y + 220); await page.mouse.up(); };
+    await drag();
+    eq(Object.keys((await cur()).cells).length, 0, 'rien ne se dessine sans outil');
+    await page.click('.studio [data-tool="room"]');
+    await drag();
+    const m = await cur(); const n = Object.keys(m.cells).length;
+    ok(n >= 20, 'salle tracée dans l’atelier');
+    const colors = () => page.evaluate(() => { const c = document.querySelector('#map-canvas'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; const s = new Set(); for (let i = 0; i < d.length; i += 40) s.add(d[i] << 16 | d[i + 1] << 8 | d[i + 2]); return s.size; });
+    ok(await colors() > 300, 'textures dessinées');
+    await page.click('[data-tab="ambience"]');
+    await page.click('[data-action="map-ambience"][data-id="ice"]');
+    eq((await cur()).ambience, 'ice');
+    eq(Object.keys((await cur()).cells).length, n, 'changer d’ambiance ne touche pas au tracé');
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('#map-select');
+    eq(await page.inputValue('#map-amb'), 'ice');
+    eq(await page.locator('.studio').count(), 0, 'Échap ferme l’atelier');
+    ok(!/Atelier/.test(await page.textContent('#side-nav')), 'l’atelier ne figure pas dans le menu');
+    await page.click('[data-action="map-studio"]'); await page.waitForSelector('.studio');
+    await page.waitForFunction(() => document.querySelector('#save-status').dataset.state === 'ok');
+    await page.reload(); await page.waitForSelector('.studio #map-canvas');
+    eq(await page.inputValue('#map-name'), 'Grotte', 'le même plan est rouvert après un rechargement');
+    await page.goBack(); await page.waitForSelector('#map-select');
+    await page.click('#map-settings > summary'); await page.click('[data-action="map-del"]'); await confirmModal('Supprimer');
   });
 
   console.log('Sauvegarde en ligne');

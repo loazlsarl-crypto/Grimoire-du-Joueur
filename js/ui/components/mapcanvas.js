@@ -1,5 +1,6 @@
 // Dessin d'un plan de donjon sur un canvas (écran Plans, export PNG, impression).
-import { cellAt, noteNumbers, portalLetters, mapView, roomWalls, doorSide, TERRAINS } from '../../data/maps.js';
+import { cellAt, noteNumbers, portalLetters, mapView, wallEdges, wallCorners, doorSide, TERRAINS } from '../../data/maps.js';
+import { skinFor } from './textures.js';
 
 const INK = '#1d2329', ROCK = '#39424b', FLOOR = '#f6f0e2', GRID = '#cfc5b0', GOLD = '#b8862e', RED = '#a3382e', WOOD = '#a9793f';
 const COLOR = Object.fromEntries(TERRAINS.map((t) => [t.id, t.color]));
@@ -10,7 +11,7 @@ function text(g, str, cx, cy, size, color = INK, font = 'system-ui, sans-serif')
   g.fillText(str, cx, cy + size * 0.06);
 }
 
-function drawSymbol(g, k, cx, cy, s, num, m, x, y, wallAcross = null) {
+function drawSymbol(g, k, cx, cy, s, num, m, x, y, wallAcross = null, skin = null) {
   g.save();
   g.lineWidth = Math.max(1.5, s / 12); g.strokeStyle = INK; g.fillStyle = INK; g.lineCap = 'round'; g.lineJoin = 'round';
   const r = s * 0.32;
@@ -21,7 +22,12 @@ function drawSymbol(g, k, cx, cy, s, num, m, x, y, wallAcross = null) {
     // dans un mur horizontal (passage nord-sud) si la roche est à gauche et à droite
     const across = wallAcross ?? (m ? !cellAt(m, x - 1, y) && !cellAt(m, x + 1, y) && !(!cellAt(m, x, y - 1) && !cellAt(m, x, y + 1)) : false);
     if (across) { g.translate(cx, cy); g.rotate(Math.PI / 2); g.translate(-cx, -cy); }
-    if (k === 'door') box(s * 0.3, s * 0.7, '#fff');
+    if (skin && k !== 'window') { // porte dans la matière de l'ambiance, encadrée dans le mur
+      box(s * 0.34, s * 0.86, k === 'portcullis' ? '#17181b' : skin(k === 'secret' ? 'wall' : 'door'));
+      if (k === 'portcullis') { g.strokeStyle = '#b9b4a8'; line(0, -0.42, 0, 0.42); for (const d of [-0.3, -0.1, 0.1, 0.3]) line(-0.14, d, 0.14, d); }
+      else if (k === 'secret') { if (across) { g.translate(cx, cy); g.rotate(-Math.PI / 2); g.translate(-cx, -cy); } text(g, 'S', cx, cy, s * 0.46, '#fff', 'Georgia, serif'); }
+      else { g.strokeStyle = 'rgba(20,18,16,.75)'; g.lineWidth = Math.max(1, s / 18); line(-0.17, -0.27, 0.17, -0.27, -0.17, 0.27, 0.17, 0.27); circle(s * (k === 'locked' ? 0.12 : 0.05), k === 'locked' ? GOLD : '#e0d9c8'); }
+    } else if (k === 'door') box(s * 0.3, s * 0.7, '#fff');
     else if (k === 'locked') { box(s * 0.3, s * 0.7, '#fff'); circle(s * 0.07, INK, false); }
     else if (k === 'secret') { box(s * 0.3, s * 0.7, FLOOR); if (across) { g.translate(cx, cy); g.rotate(-Math.PI / 2); g.translate(-cx, -cy); } text(g, 'S', cx, cy, s * 0.5, INK, 'Georgia, serif'); }
     else if (k === 'portcullis') { line(0, -0.4, 0, 0.4); for (const d of [-0.3, -0.1, 0.1, 0.3]) { g.beginPath(); g.arc(cx, cy + d * s, s * 0.06, 0, 7); g.fill(); } }
@@ -58,6 +64,38 @@ function drawLink(g, ax, ay, bx, by, r) {
   g.restore();
 }
 
+// Murs texturés : ombre portée, contour sombre, matière, puis une pierre à chaque angle détecté.
+function drawWalls(g, edges, cell, skin) {
+  const w = cell * 0.3;
+  const path = (d = 0) => { g.beginPath(); for (const e of edges) { const x = e.x * cell + d, y = e.y * cell + d; g.moveTo(x, y); g.lineTo(x + (e.d === 'h' ? cell : 0), y + (e.d === 'v' ? cell : 0)); } g.stroke(); };
+  g.save(); g.lineCap = 'square';
+  g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = w; path(cell * 0.1);
+  g.strokeStyle = '#141416'; g.lineWidth = w + Math.max(1.5, cell / 14); path();
+  g.strokeStyle = skin('wall'); g.lineWidth = w; path();
+  const r = cell * 0.22, b = Math.max(1, cell / 22);
+  for (const c of wallCorners(edges)) {
+    if (c.step) continue;
+    const x = c.x * cell, y = c.y * cell;
+    g.fillStyle = skin('wall'); g.fillRect(x - r, y - r, r * 2, r * 2);
+    g.fillStyle = 'rgba(255,255,255,.16)'; g.fillRect(x - r, y - r, r * 2, r * 2);
+    g.lineWidth = b; g.lineCap = 'butt';
+    g.strokeStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.moveTo(x - r + b, y + r - b); g.lineTo(x - r + b, y - r + b); g.lineTo(x + r - b, y - r + b); g.stroke();
+    g.strokeStyle = '#141416'; g.strokeRect(x - r, y - r, r * 2, r * 2);
+  }
+  g.restore();
+}
+
+// Bord d'un terrain (eau, lave, fosse…) là où il touche un autre terrain.
+function drawShores(g, m, cell) {
+  g.save(); g.lineCap = 'round'; g.lineWidth = Math.max(1.5, cell / 9); g.strokeStyle = 'rgba(20,18,16,.38)'; g.beginPath();
+  for (const [k, v] of Object.entries(m.cells)) {
+    const [x, y] = k.split(',').map(Number); const e = cellAt(m, x + 1, y), s = cellAt(m, x, y + 1);
+    if (e && e !== v) { g.moveTo((x + 1) * cell, y * cell); g.lineTo((x + 1) * cell, (y + 1) * cell); }
+    if (s && s !== v) { g.moveTo(x * cell, (y + 1) * cell); g.lineTo((x + 1) * cell, (y + 1) * cell); }
+  }
+  g.stroke(); g.restore();
+}
+
 // Motif d'un terrain dans sa case (en plus de la couleur de fond).
 function drawTerrain(g, v, px, py, c) {
   g.fillStyle = COLOR[v] || FLOOR; g.fillRect(px, py, c, c);
@@ -67,12 +105,12 @@ function drawTerrain(g, v, px, py, c) {
   else if (v === 'grass') { g.strokeStyle = '#7fa35a'; g.lineWidth = 1; g.beginPath(); for (const dx of [0.3, 0.5, 0.7]) { g.moveTo(px + dx * c, py + c * 0.7); g.lineTo(px + (dx + 0.05) * c, py + c * 0.4); } g.stroke(); }
 }
 
-export function drawToolIcon(cv) {
-  const g = cv.getContext('2d'); const k = cv.dataset.icon; const S = cv.width;
+export function drawToolIcon(cv, m = null) {
+  const g = cv.getContext('2d'); const skin = skinFor(g, m, cv.width - 20); const k = cv.dataset.icon; const S = cv.width;
   g.clearRect(0, 0, S, S);
   g.strokeStyle = INK; g.lineWidth = 3; g.lineCap = 'round';
   const frame = (x, y, w, h) => { g.fillStyle = FLOOR; g.fillRect(x, y, w, h); g.strokeRect(x, y, w, h); };
-  if (k in COLOR) { drawTerrain(g, k, 10, 10, S - 20); g.strokeRect(10, 10, S - 20, S - 20); }
+  if (k in COLOR) { if (skin) { g.fillStyle = skin(k); g.fillRect(10, 10, S - 20, S - 20); } else drawTerrain(g, k, 10, 10, S - 20); g.strokeRect(10, 10, S - 20, S - 20); }
   else if (k === 'room') frame(6, 14, S - 12, S - 28);
   else if (k === 'round') { g.fillStyle = FLOOR; g.beginPath(); g.ellipse(S / 2, S / 2, S / 2 - 6, S / 2 - 12, 0, 0, 7); g.fill(); g.stroke(); }
   else if (k === 'link') { drawLink(g, 12, S - 14, S - 12, 14, 9); }
@@ -84,7 +122,7 @@ export function drawToolIcon(cv) {
   } else if (k === 'pan') {
     g.lineWidth = 4; g.beginPath(); g.moveTo(S / 2, 8); g.lineTo(S / 2, S - 8); g.moveTo(8, S / 2); g.lineTo(S - 8, S / 2); g.stroke();
     for (const [a, b, c, d] of [[S / 2, 8, -7, 8], [S / 2, 8, 7, 8], [S / 2, S - 8, -7, -8], [S / 2, S - 8, 7, -8]]) { g.beginPath(); g.moveTo(a, b); g.lineTo(a + c, b + d); g.stroke(); }
-  } else { g.fillStyle = FLOOR; g.fillRect(4, 4, S - 8, S - 8); drawSymbol(g, k, S / 2, S / 2, S - 8, 1, null); }
+  } else { g.fillStyle = FLOOR; g.fillRect(4, 4, S - 8, S - 8); drawSymbol(g, k, S / 2, S / 2, S - 8, 1, null, 0, 0, null, skin); }
 }
 
 // Forme en cours de tracé : cases surlignées et étiquette de dimension, toujours lisible dans le plan.
@@ -109,7 +147,8 @@ function drawPreview(g, p, cell, W, H) {
 
 // view : zone affichée { x, y, cols, rows } en cases (par défaut le dessin et une case de marge).
 // preview : { shape, cells: [[x, y]…], label }
-export function drawMap(canvas, m, cell, { view = mapView(m, { minCols: 8, minRows: 6 }), preview = null, scale = window.devicePixelRatio || 1 } = {}) {
+// plain : dessin au trait quelle que soit l'ambiance (impression en noir et blanc)
+export function drawMap(canvas, m, cell, { view = mapView(m, { minCols: 8, minRows: 6 }), preview = null, scale = window.devicePixelRatio || 1, plain = false } = {}) {
   const W = view.cols * cell, H = view.rows * cell;
   // un très grand plan reste dessinable : la finesse baisse avant la limite des navigateurs
   scale = Math.max(0.1, Math.min(scale, 16000 / W, 16000 / H, Math.sqrt(1.2e8 / (W * H))));
@@ -118,45 +157,49 @@ export function drawMap(canvas, m, cell, { view = mapView(m, { minCols: 8, minRo
   canvas.dataset.x0 = view.x; canvas.dataset.y0 = view.y; canvas.dataset.cell = cell;
   const g = canvas.getContext('2d');
   g.setTransform(scale, 0, 0, scale, 0, 0);
-  // roche pleine, hachurée
-  g.fillStyle = ROCK; g.fillRect(0, 0, W, H);
-  g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 1;
-  g.beginPath(); for (let i = -H; i < W; i += 8) { g.moveTo(i, 0); g.lineTo(i + H, H); } g.stroke();
-  g.setTransform(scale, 0, 0, scale, -view.x * cell * scale, -view.y * cell * scale); // coordonnées du plan
+  const skin = plain ? null : skinFor(g, m, cell);
+  const toPlan = () => g.setTransform(scale, 0, 0, scale, -view.x * cell * scale, -view.y * cell * scale); // coordonnées du plan
+  if (skin) { // roche texturée, calée sur les cases du plan
+    toPlan(); g.fillStyle = skin('rock'); g.fillRect(view.x * cell, view.y * cell, W, H);
+  } else { // roche pleine, hachurée
+    g.fillStyle = ROCK; g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 1;
+    g.beginPath(); for (let i = -H; i < W; i += 8) { g.moveTo(i, 0); g.lineTo(i + H, H); } g.stroke();
+    toPlan();
+  }
   // terrains
   for (const [k, v] of Object.entries(m.cells)) {
     const [x, y] = k.split(',').map(Number);
-    drawTerrain(g, v, x * cell, y * cell, cell);
-    g.strokeStyle = GRID; g.lineWidth = 1; g.strokeRect(x * cell + 0.5, y * cell + 0.5, cell - 1, cell - 1);
+    if (skin) { g.fillStyle = skin(v); g.fillRect(x * cell, y * cell, cell, cell); } else drawTerrain(g, v, x * cell, y * cell, cell);
+    g.strokeStyle = skin ? 'rgba(0,0,0,.2)' : GRID; g.lineWidth = 1; g.strokeRect(x * cell + 0.5, y * cell + 0.5, cell - 1, cell - 1);
   }
-  // murs : trait épais entre terrain et roche
-  g.strokeStyle = INK; g.lineWidth = Math.max(2, cell / 8); g.lineCap = 'square';
-  g.beginPath();
-  for (const k of Object.keys(m.cells)) {
-    const [x, y] = k.split(',').map(Number); const px = x * cell, py = y * cell;
-    if (!cellAt(m, x, y - 1)) { g.moveTo(px, py); g.lineTo(px + cell, py); }
-    if (!cellAt(m, x, y + 1)) { g.moveTo(px, py + cell); g.lineTo(px + cell, py + cell); }
-    if (!cellAt(m, x - 1, y)) { g.moveTo(px, py); g.lineTo(px, py + cell); }
-    if (!cellAt(m, x + 1, y)) { g.moveTo(px + cell, py); g.lineTo(px + cell, py + cell); }
+  // murs : autour du sol, et entre deux pièces collées l'une à l'autre
+  const edges = wallEdges(m);
+  if (skin) { drawShores(g, m, cell); drawWalls(g, edges, cell, skin); } else {
+    g.strokeStyle = INK; g.lineWidth = Math.max(2, cell / 8); g.lineCap = 'square';
+    g.beginPath();
+    for (const e of edges) { g.moveTo(e.x * cell, e.y * cell); g.lineTo((e.x + (e.d === 'h' ? 1 : 0)) * cell, (e.y + (e.d === 'v' ? 1 : 0)) * cell); }
+    g.stroke();
   }
-  g.stroke();
-  // murs entre deux pièces collées l'une à l'autre
-  g.beginPath();
-  for (const w of roomWalls(m)) {
-    const px = w.x * cell, py = w.y * cell;
-    if (w.side === 'e') { g.moveTo(px + cell, py); g.lineTo(px + cell, py + cell); } else { g.moveTo(px, py + cell); g.lineTo(px + cell, py + cell); }
-  }
-  g.stroke();
   for (const l of m.links) drawLink(g, (l.x0 + 0.5) * cell, (l.y0 + 0.5) * cell, (l.x1 + 0.5) * cell, (l.y1 + 0.5) * cell, cell * 0.3);
   const nums = noteNumbers(m), letters = portalLetters(m);
   for (const t of m.tokens) {
     // porte contre un mur entre deux pièces : dessinée dans ce mur, elle relie les deux pièces
     const side = doorSide(m, t);
     const off = { e: [0.5, 0], w: [-0.5, 0], s: [0, 0.5], n: [0, -0.5] }[side] || [0, 0];
-    drawSymbol(g, t.k, (t.x + 0.5 + off[0]) * cell, (t.y + 0.5 + off[1]) * cell, cell, nums.get(t.id) ?? letters.get(t.id), m, t.x, t.y, side ? side === 'n' || side === 's' : null);
+    drawSymbol(g, t.k, (t.x + 0.5 + off[0]) * cell, (t.y + 0.5 + off[1]) * cell, cell, nums.get(t.id) ?? letters.get(t.id), m, t.x, t.y, side ? side === 'n' || side === 's' : null, skin);
   }
   g.setTransform(scale, 0, 0, scale, 0, 0);
   if (preview) drawPreview(g, { ...preview, cells: preview.cells.map(([x, y]) => [x - view.x, y - view.y]) }, cell, W, H);
+}
+
+// Vignette d'une ambiance : une petite salle avec un angle, une porte et de l'eau.
+export function drawAmbience(cv) {
+  const { width, height } = cv; const cells = {};
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 7; x++) if (y > 0 || x < 4) cells[x + ',' + y] = x > 4 && y > 1 ? 'water' : 'floor';
+  const m = { ambience: cv.dataset.ambience, cells, links: [], rooms: Object.fromEntries(Object.keys(cells).map((k) => [k, +k.split(',')[0] < 3 ? 'a' : 'b'])), tokens: [{ id: 'd', k: 'door', x: 2, y: 2, label: '' }] };
+  drawMap(cv, m, 24, { view: { x: -0.5, y: -0.5, cols: 8, rows: 5 }, scale: Math.min(width / 192, height / 120) });
+  cv.style.width = cv.style.height = '';
 }
 
 // État de l'éditeur, lu dans ctx.ui (partagé entre l'écran et les actions des plans).

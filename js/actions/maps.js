@@ -1,32 +1,48 @@
 // Plans de donjon : gestion des plans, outils, annulation, export PNG et impression.
 import { newMap, cloneMap, noteNumbers, mapGraph, unlinkMap, pushUndo, popUndo, contentBounds, extentLabel } from '../data/maps.js';
+import { AMBIENCES, AMBIENCE_IDS, DEFAULT_AMBIENCE } from '../data/ambiences.js';
 import { nowIso, markDeleted } from '../data/model.js';
 import { openDialog, confirmDialog, toast } from '../ui/dialogs.js';
 import { buildMapPrint } from '../ui/print.js';
-import { drawMap, currentMap, cellSize, CELL_MIN, CELL_MAX } from '../ui/components/mapcanvas.js';
+import { drawMap, drawAmbience, currentMap, cellSize, CELL_MIN, CELL_MAX } from '../ui/components/mapcanvas.js';
 import { printHtml } from './backup.js';
 
 const changed = (ctx, m) => { m.updatedAt = nowIso(); ctx.save(); };
 const open = (ctx, m) => { ctx.ui.mapId = m ? m.id : null; ctx.save(); ctx.render(); };
 
 // Image du plan à taille fixe, indépendante du zoom de l'écran.
-function snapshotCanvas(m) {
+function snapshotCanvas(m, opts = {}) {
   const off = document.createElement('canvas');
-  drawMap(off, m, 32, { scale: 1 });
+  drawMap(off, m, 32, { scale: 1, ...opts });
   return off;
+}
+
+function setAmbience(ctx, id) {
+  const m = currentMap(ctx);
+  if (!m || !AMBIENCE_IDS.includes(id) || m.ambience === id) return;
+  m.ambience = id; changed(ctx, m); ctx.render();
 }
 
 export const actions = {
   async 'map-new'(_b, ctx) {
     const v = await openDialog({ title: 'Nouveau plan',
       body: `<div class="fld"><label for="nm-name">Nom</label><input id="nm-name" type="text" autocomplete="off" value="Niveau ${ctx.db.maps.length + 1}"></div>
+        <fieldset class="amb-pick"><legend>Ambiance (modifiable à tout moment)</legend><div class="amb-grid">${AMBIENCES.map((a) => `<label class="amb"><input type="radio" name="nm-amb" value="${a.id}"${a.id === DEFAULT_AMBIENCE ? ' checked' : ''}><canvas class="amb-ic" width="192" height="120" data-ambience="${a.id}" aria-hidden="true"></canvas><b>${a.label}</b></label>`).join('')}</div></fieldset>
         <p class="hint">Le plan n’a pas de taille fixe : il s’agrandit au fur et à mesure que vous tracez sols et salles.</p>`,
-      buttons: [{ label: 'Annuler', value: null }, { label: 'Créer', cls: 'primary', value: (w) => ({ name: w.querySelector('#nm-name').value.trim() || 'Plan' }) }] });
+      buttons: [{ label: 'Annuler', value: null }, { label: 'Créer', cls: 'primary', value: (w) => ({ name: w.querySelector('#nm-name').value.trim() || 'Plan', ambience: w.querySelector('[name="nm-amb"]:checked').value }) }],
+      onOpen: (w) => w.querySelectorAll('canvas.amb-ic').forEach(drawAmbience) });
     if (!v) return;
     const m = newMap(v);
     ctx.db.maps.push(m);
-    open(ctx, m);
+    ctx.ui.mapId = m.id; ctx.ui.studioTab = 'trace'; ctx.save(); ctx.flush();
+    ctx.go('atelier');
   },
+
+  // atelier plein écran ; « Fermer » revient à l'écran Plans, comme le bouton Retour du téléphone
+  'map-studio'(_b, ctx) { ctx.go('atelier'); },
+  'studio-close'() { location.replace('#plans'); },
+  'studio-tab'(b, ctx) { ctx.ui.studioTab = b.dataset.tab; ctx.render(); },
+  'map-ambience'(b, ctx) { setAmbience(ctx, b.dataset.id); },
 
   // ouvre un plan (vue globale, ou destination d'un connecteur)
   'map-open'(b, ctx) {
@@ -96,11 +112,13 @@ export const actions = {
     const m = currentMap(ctx);
     if (!m) return;
     const portals = mapGraph(ctx.db.maps).find((g) => g.map === m).portals.map((p) => `${p.letter} → ${p.target ? p.target.name || 'Sans nom' : 'à relier'}`);
-    printHtml(ctx, buildMapPrint(m, snapshotCanvas(m).toDataURL('image/png'), noteNumbers(m), portals));
+    printHtml(ctx, buildMapPrint(m, snapshotCanvas(m, { plain: true }).toDataURL('image/png'), noteNumbers(m), portals));
   },
 };
 
 export const changes = {
+  'map-ambience'(el, ctx) { setAmbience(ctx, el.value); },
+
   'map-select'(el, ctx) { ctx.ui.mapId = el.value; ctx.render(); },
 
   // destination d'un connecteur : un plan existant, ou un nouveau plan créé à la volée
@@ -109,7 +127,7 @@ export const changes = {
     const t = m.tokens.find((x) => x.id === el.dataset.portal);
     if (!t) return;
     if (el.value === '+') {
-      const target = newMap({ name: `Niveau ${ctx.db.maps.length + 1}` });
+      const target = newMap({ name: `Niveau ${ctx.db.maps.length + 1}`, ambience: m.ambience });
       target.scale = m.scale;
       ctx.db.maps.push(target);
       t.to = target.id;

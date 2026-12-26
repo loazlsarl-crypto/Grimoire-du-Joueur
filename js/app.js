@@ -25,9 +25,11 @@ import * as classtab from './ui/views/classtab.js';
 import * as journal from './ui/views/journal.js';
 import * as play from './ui/views/play.js';
 import * as maps from './ui/views/maps.js';
+import * as studio from './ui/views/studio.js';
 import * as saves from './ui/views/saves.js';
 
-// needsChar: false → écran utilisable sans personnage ; noHead → l'écran dessine son propre en-tête.
+// needsChar: false → écran utilisable sans personnage ; noHead → l'écran dessine son propre en-tête ;
+// parent → fenêtre ouverte depuis un autre écran, absente des menus.
 setRoutes([
   { id: 'accueil', label: 'Accueil', icon: 'home', view: home, needsChar: false },
   { id: 'fiche', label: 'Personnage', short: 'Fiche', icon: 'user', view: character },
@@ -38,6 +40,7 @@ setRoutes([
   { id: 'journal', label: 'Journal', icon: 'scroll', view: journal },
   { id: 'partie', label: 'Mode Partie', short: 'Partie', icon: 'play', view: play, noHead: true },
   { id: 'plans', label: 'Plans', icon: 'map', view: maps, needsChar: false },
+  { id: 'atelier', label: 'Atelier de plans', icon: 'map', view: studio, needsChar: false, parent: 'plans' },
   { id: 'sauvegardes', label: 'Sauvegardes', icon: 'save', view: saves, needsChar: false },
 ], ['partie', 'fiche', 'combat', 'sac']);
 
@@ -60,6 +63,7 @@ async function boot() {
       first = true;
       await ctx.storage.save(ctx.db).catch(() => {});
     }
+    try { ctx.ui.mapId = sessionStorage.getItem('grimoire-plan'); } catch { /* cadre sans stockage */ }
     await portraits.load();
     ctx.setStatus('ok', ctx.storage.kind.startsWith('mémoire') ? 'Non persistant' : 'Enregistré');
     captureRedirect(); // retour d'un lien de confirmation ou de mot de passe reçu par e-mail

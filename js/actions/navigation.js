@@ -6,7 +6,7 @@ export const actions = {
   more(_b, ctx) {
     openDialog({
       title: 'Navigation',
-      body: `<nav class="more-nav">${ctx.routes.map((r) => `<a href="#${r.id}" class="btn${ctx.route === r.id ? ' primary' : ''}">${ico(r.icon)} ${r.label}</a>`).join('')}</nav>`,
+      body: `<nav class="more-nav">${ctx.routes.filter((r) => !r.parent).map((r) => `<a href="#${r.id}" class="btn${ctx.route === r.id ? ' primary' : ''}">${ico(r.icon)} ${r.label}</a>`).join('')}</nav>`,
       buttons: [{ label: 'Fermer', value: null }],
       onOpen: (w) => w.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => w.querySelector('.modal-btns button').click())),
     });
