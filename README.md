@@ -76,6 +76,13 @@ pour les ajuster :
 - Pas de synchronisation automatique entre appareils : utilisez **Exporter** puis **Importer**.
 - Les données vivent dans le navigateur : vider les données du site les efface. Exportez régulièrement.
 
+## Textures d’interface
+
+Parchemin, papier des cartes, cuir de la barre du haut et coins dorés : textures originales générées
+par le code (bruit SVG, aucune image à télécharger), en version claire et sombre. Pour les régler,
+modifier `tools/textures.mjs` puis lancer `node tools/textures.mjs` (réécrit le bloc « textures »
+de `styles.css`). Elles ne sont jamais imprimées.
+
 ## Impression
 
 Sauvegardes → Imprimer : fiche complète du personnage actif (socle commun + pages de sa classe)
