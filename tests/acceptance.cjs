@@ -319,7 +319,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.waitForSelector('#map-select');
     // point écran du centre d'une case du plan (coordonnées libres, négatives comprises) ; fait défiler au besoin
     const cellPt = (cx, cy) => page.evaluate(([cx, cy]) => {
-      const c = document.querySelector('#map-canvas'), s = document.querySelector('#map-scroll');
+      const c = document.querySelector('#map-space'), s = document.querySelector('#map-scroll');
       const cell = +c.dataset.cell, lx = (cx - c.dataset.x0) * cell + cell / 2, ly = (cy - c.dataset.y0) * cell + cell / 2;
       if (lx - s.scrollLeft < cell || lx - s.scrollLeft > s.clientWidth - cell) s.scrollLeft = lx - s.clientWidth / 2;
       if (ly - s.scrollTop < cell || ly - s.scrollTop > s.clientHeight - cell) s.scrollTop = ly - s.clientHeight / 2;
@@ -338,6 +338,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     }
     await page.click('.map-tools [data-tool="room"]');
     await page.evaluate(() => window.scrollTo(0, 0));
+    await cellPt(6, 5); await cellPt(2, 2); // le défilement se cale avant de relever les points
     const [p1, p2, p3] = [await cellPt(2, 2), await cellPt(4, 3), await cellPt(6, 5)];
     await page.mouse.move(...p1); await page.mouse.down(); await page.mouse.move(...p2); await page.mouse.move(...p3);
     eq(await page.textContent('#map-dim'), 'Salle : 5 × 4 cases · 5 × 4 m', 'dimension affichée pendant le tracé');
@@ -374,7 +375,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
       const [c1, c2] = [await cellPt(2, 2), await cellPt(-6, 2)];
       await page.mouse.move(...c1); await page.mouse.down(); await page.mouse.move(...c2, { steps: 3 }); await page.mouse.up();
       ok((await db()).maps[0].cells['-6,2'] === 'floor', 'tracé à gauche de l’origine : le plan s’agrandit');
-      ok(await page.evaluate(() => +document.querySelector('#map-canvas').dataset.x0 <= -14), 'marge libre redonnée au-delà du nouveau dessin');
+      ok(await page.evaluate(() => +document.querySelector('#map-space').dataset.x0 <= -14), 'marge libre redonnée au-delà du nouveau dessin');
       await page.click('.map-status [data-action="map-undo"]');
       eq((await db()).maps[0].cells['-6,2'], undefined, 'annulation du couloir');
     }
@@ -394,7 +395,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.click(`.map-graph [data-action="map-open"][data-id="${all[0].id}"]`);
     await page.click('[data-action="map-fit"]');
     ok(await page.evaluate(() => {
-      const c = document.querySelector('#map-canvas'), s = document.querySelector('#map-scroll'), cell = +c.dataset.cell;
+      const c = document.querySelector('#map-space'), s = document.querySelector('#map-scroll'), cell = +c.dataset.cell;
       const m = window.__grimoire.db.maps[0], xs = Object.keys(m.cells).map((k) => +k.split(',')[0]), ys = Object.keys(m.cells).map((k) => +k.split(',')[1]);
       const l = (Math.min(...xs) - c.dataset.x0) * cell - s.scrollLeft, r = (Math.max(...xs) + 1 - c.dataset.x0) * cell - s.scrollLeft;
       const t = (Math.min(...ys) - c.dataset.y0) * cell - s.scrollTop, b = (Math.max(...ys) + 1 - c.dataset.y0) * cell - s.scrollTop;
@@ -418,7 +419,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
       await tp.locator('#map-scroll').evaluate((el) => el.scrollIntoView({ block: 'center' }));
       const bb = await tp.locator('#map-scroll').boundingBox();
       const mx = Math.round(bb.x + bb.width / 2), my = Math.round(bb.y + bb.height / 2);
-      const under = () => tp.evaluate(([x, y]) => { const c = document.querySelector('#map-canvas'), r = c.getBoundingClientRect(), cell = +c.dataset.cell; return [+c.dataset.x0 + (x - r.left) / cell, +c.dataset.y0 + (y - r.top) / cell]; }, [mx, my]);
+      const under = () => tp.evaluate(([x, y]) => { const c = document.querySelector('#map-space'), r = c.getBoundingClientRect(), cell = +c.dataset.cell; return [+c.dataset.x0 + (x - r.left) / cell, +c.dataset.y0 + (y - r.top) / cell]; }, [mx, my]);
       const cdp = await tctx.newCDPSession(tp);
       const pinch = async (from, to) => {
         const pts = (d) => [{ x: mx - d, y: my, id: 1 }, { x: mx + d, y: my, id: 2 }];
@@ -427,30 +428,71 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
         await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
         await tp.waitForTimeout(150);
       };
-      const cell0 = await tp.evaluate(() => +document.querySelector('#map-canvas').dataset.cell);
+      const cell0 = await tp.evaluate(() => +document.querySelector('#map-space').dataset.cell);
       const [ux, uy] = await under();
       await pinch(30, 45);
-      const cell1 = await tp.evaluate(() => +document.querySelector('#map-canvas').dataset.cell);
+      const cell1 = await tp.evaluate(() => +document.querySelector('#map-space').dataset.cell);
       ok(cell1 >= cell0 * 1.4 && cell1 <= cell0 * 1.6, `écarter deux doigts agrandit le plan (${cell0} → ${cell1})`);
       const [vx, vy] = await under();
       ok(Math.abs(vx - ux) < 1 && Math.abs(vy - uy) < 1, 'le point entre les doigts reste en place');
       eq(await tp.evaluate(() => Object.keys(window.__grimoire.db.maps[0].cells).length), 60, 'un pincement ne dessine rien');
       await pinch(80, 20);
-      ok(await tp.evaluate(() => +document.querySelector('#map-canvas').dataset.cell) < cell1, 'rapprocher deux doigts réduit le plan');
+      ok(await tp.evaluate(() => +document.querySelector('#map-space').dataset.cell) < cell1, 'rapprocher deux doigts réduit le plan');
       await tp.click('.map-trace [data-tool="pan"]');
       await tp.locator('#map-scroll').evaluate((el) => el.scrollIntoView({ block: 'center' }));
-      const c2 = await tp.evaluate(() => +document.querySelector('#map-canvas').dataset.cell);
+      const c2 = await tp.evaluate(() => +document.querySelector('#map-space').dataset.cell);
       await pinch(30, 60);
-      ok(await tp.evaluate(() => +document.querySelector('#map-canvas').dataset.cell) > c2, 'zoom aussi avec l’outil Déplacer');
+      ok(await tp.evaluate(() => +document.querySelector('#map-space').dataset.cell) > c2, 'zoom aussi avec l’outil Déplacer');
     } finally { await tctx.close(); }
     await go('plans');
     await page.evaluate(() => window.scrollTo(0, 0));
-    const before = await page.evaluate(() => +document.querySelector('#map-canvas').dataset.cell);
+    const before = await page.evaluate(() => +document.querySelector('#map-space').dataset.cell);
     const sb = await page.locator('#map-scroll').boundingBox();
     await page.mouse.move(sb.x + sb.width / 2, sb.y + 100);
     await page.keyboard.down('Control'); await page.mouse.wheel(0, 200); await page.keyboard.up('Control');
     await page.waitForTimeout(400);
-    ok(await page.evaluate(() => +document.querySelector('#map-canvas').dataset.cell) < before, 'Ctrl + molette zoome le plan');
+    ok(await page.evaluate(() => +document.querySelector('#map-space').dataset.cell) < before, 'Ctrl + molette zoome le plan');
+  });
+
+  await check('modifier : sélectionner, glisser, agrandir, tourner, copier, supprimer, rétablir', async () => {
+    const mctx = await browser.newContext({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+    const mp = await mctx.newPage(); const errs = []; mp.on('pageerror', (e) => errs.push(e.message));
+    try {
+      await mp.goto(BASE + '#plans'); await mp.waitForFunction(() => window.__grimoire?.db);
+      await mp.click('[data-action="map-new"]'); await mp.locator('.modal .btn', { hasText: 'Créer' }).click(); await mp.waitForSelector('.studio');
+      await mp.evaluate(async () => { const M = await import('./js/data/maps.js'); const g = window.__grimoire, m = g.db.maps[0]; M.applyShape(m, 'room', 0, 0, 4, 3); M.placeToken(m, 1, 1, 'altar'); g.ui.mapCell = 26; g.render(); });
+      const cdp = await mctx.newCDPSession(mp);
+      // point écran d'une position du plan, en cases (0.5 : milieu de la case)
+      const at = (x, y) => mp.evaluate(([x, y]) => { const s = document.querySelector('#map-space'), r = s.getBoundingClientRect(), c = +s.dataset.cell; return { x: r.left + (x - s.dataset.x0) * c, y: r.top + (y - s.dataset.y0) * c }; }, [x, y]);
+      const touch = async (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ ...p, id: 1 }] : [] });
+      const drag = async (a, b) => { const p = await at(...a), q = await at(...b); await touch('touchStart', p); for (let i = 1; i <= 5; i++) await touch('touchMove', { x: p.x + (q.x - p.x) * i / 5, y: p.y + (q.y - p.y) * i / 5 }); await touch('touchEnd'); await mp.waitForTimeout(60); };
+      const tap = async (a) => { await touch('touchStart', await at(...a)); await touch('touchEnd'); await mp.waitForTimeout(60); };
+      const box = () => mp.evaluate(() => { const k = Object.keys(window.__grimoire.db.maps[0].cells).map((s) => s.split(',').map(Number)); const f = (g, i) => Math[g](...k.map((p) => p[i])); return [f('min', 0), f('min', 1), f('max', 0), f('max', 1), k.length].join(); });
+      await mp.click('.studio [data-tool="select"]');
+      await drag([2.5, 2.5], [4.5, 5.5]);
+      eq(await box(), '0,0,4,3,20', 'glisser une salle non sélectionnée ne la déplace pas');
+      await tap([2.5, 2.5]);
+      ok(/Salle 5 × 4 cases/.test(await mp.textContent('.map-sel')), 'salle sélectionnée');
+      await drag([2.5, 2.5], [4.5, 3.5]);
+      eq(await box(), '2,1,6,4,20', 'salle déplacée de 2 et 1 cases');
+      eq(await mp.evaluate(() => { const t = window.__grimoire.db.maps[0].tokens[0]; return t.x + ',' + t.y; }), '3,2', 'son autel la suit');
+      await drag([7, 5], [9, 6]);
+      eq(await box(), '2,1,8,5,35', 'poignée du coin : 7 × 5');
+      await mp.click('[data-action="map-sel-rotate"]');
+      eq((await box()).split(',')[4], '35');
+      ok(/Salle 5 × 7/.test(await mp.textContent('.map-sel')), 'salle tournée');
+      await mp.click('.map-status [data-action="map-undo"]');
+      eq(await box(), '2,1,8,5,35', 'annuler'); eq(await mp.locator('.map-sel').count(), 0);
+      await mp.click('.map-status [data-action="map-redo"]');
+      ok(await box() !== '2,1,8,5,35', 'rétablir');
+      await mp.click('.map-status [data-action="map-undo"]');
+      await tap([5.5, 4.5]); await mp.click('[data-action="map-sel-copy"]');
+      eq((await box()).split(',')[4], '70', 'copie à côté');
+      await mp.click('[data-action="map-sel-remove"]');
+      eq(await box(), '2,1,8,5,35', 'copie supprimée');
+      await tap([5.5, 4.5]); await mp.click('[data-action="map-sel-done"]');
+      eq(await mp.locator('.map-sel').count(), 0, 'terminé'); eq(errs.join(), '');
+    } finally { await mctx.close(); }
   });
 
   await check('atelier plein écran : ambiance, tracé, angles, retour', async () => {

@@ -174,6 +174,12 @@ export function popUndo(stacks, m) {
   Object.assign(m, JSON.parse(snap));
   return true;
 }
+// Annuler ou rétablir : passe d'une pile à l'autre. Toute nouvelle modification vide la pile à rétablir.
+export function stepHistory(from, to, m) {
+  if (!from[m.id]?.length) return false;
+  pushUndo(to, m);
+  return popUndo(from, m);
+}
 
 // Cases couvertes par une forme tracée de (x0, y0) à (x1, y1).
 export function shapeCells(m, shape, x0, y0, x1, y1) {
@@ -236,13 +242,27 @@ export function roomsFromFloor(m) {
   }
   return m;
 }
+// Cases dessinées, [x, y, terrain], limitées à une zone { x, y, cols, rows } : on parcourt la zone ou le
+// plan, le plus petit des deux.
+export function cellsIn(m, area = null) {
+  const out = []; const all = Object.keys(m.cells);
+  if (area && area.cols * area.rows < all.length) {
+    for (let y = area.y; y < area.y + area.rows; y++) for (let x = area.x; x < area.x + area.cols; x++) { const v = m.cells[key(x, y)]; if (v) out.push([x, y, v]); }
+    return out;
+  }
+  for (const k of all) {
+    const i = k.indexOf(','), x = +k.slice(0, i), y = +k.slice(i + 1);
+    if (!area || (x >= area.x && y >= area.y && x < area.x + area.cols && y < area.y + area.rows)) out.push([x, y, m.cells[k]]);
+  }
+  return out;
+}
 const roomOf = (m, x, y) => (m.cells[key(x, y)] && m.rooms?.[key(x, y)]) || null;
 
 // Murs intérieurs : bords entre deux cases de pièces différentes (chaque bord une fois, côté est ou sud).
-export function roomWalls(m) {
+export function roomWalls(m, cells = cellsIn(m)) {
   const out = [];
-  for (const k of Object.keys(m.rooms || {})) {
-    const [x, y] = k.split(',').map(Number); const r = roomOf(m, x, y);
+  for (const [x, y] of cells) {
+    const r = roomOf(m, x, y);
     if (!r) continue;
     for (const [side, dx, dy] of SIDES.slice(0, 2)) { const o = roomOf(m, x + dx, y + dy); if (o && o !== r) out.push({ x, y, side }); }
   }
@@ -251,16 +271,15 @@ export function roomWalls(m) {
 
 // Tous les murs du plan, en arêtes de la grille : { x, y, d } part du sommet (x, y) vers la droite (« h »)
 // ou vers le bas (« v »). Murs extérieurs (sol contre roche) et murs entre deux pièces.
-export function wallEdges(m) {
-  const out = [];
-  for (const k of Object.keys(m.cells)) {
-    const [x, y] = k.split(',').map(Number);
+export function wallEdges(m, area = null) {
+  const out = []; const cells = cellsIn(m, area);
+  for (const [x, y] of cells) {
     if (!cellAt(m, x, y - 1)) out.push({ x, y, d: 'h' });
     if (!cellAt(m, x, y + 1)) out.push({ x, y: y + 1, d: 'h' });
     if (!cellAt(m, x - 1, y)) out.push({ x, y, d: 'v' });
     if (!cellAt(m, x + 1, y)) out.push({ x: x + 1, y, d: 'v' });
   }
-  for (const w of roomWalls(m)) out.push(w.side === 'e' ? { x: w.x + 1, y: w.y, d: 'v' } : { x: w.x, y: w.y + 1, d: 'h' });
+  for (const w of roomWalls(m, cells)) out.push(w.side === 'e' ? { x: w.x + 1, y: w.y, d: 'v' } : { x: w.x, y: w.y + 1, d: 'h' });
   return out;
 }
 

@@ -3,14 +3,16 @@ import { TERRAINS, TERRAIN_IDS, SHAPES, SHAPE_IDS, paint, eraseAt, placeToken, t
 import { nowIso } from '../../data/model.js';
 import { esc, ico } from '../dom.js';
 import { loadSkin } from './textures.js';
-import { drawMap, drawToolIcon, drawAmbience, currentMap, currentTool, cellSize, CELL_MIN, CELL_MAX } from './mapcanvas.js';
+import { selectAt, isCurrent, selectionBox, selectionHas, moveSelection, resizeSelection, applySelection, covered, blocked } from '../../data/mapedit.js';
+import { toast } from '../dialogs.js';
+import { drawMap, drawOverlay, handlesOf, drawToolIcon, drawAmbience, currentMap, currentTool, cellSize, CELL_MIN, CELL_MAX } from './mapcanvas.js';
 
 export const HINTS = {
   ...Object.fromEntries(TERRAINS.map((t) => [t.id, `Glissez pour peindre : ${t.label.toLowerCase()}.`])),
   ...Object.fromEntries(SHAPES.map((t) => [t.id, t.hint])),
-  erase: 'Touchez pour effacer un symbole, un connecteur, puis le sol.', pan: 'Rien ne se dessine : faites défiler le plan, ou choisissez un outil.',
+  erase: 'Touchez pour effacer un symbole, un connecteur, puis le sol.', select: 'Touchez une salle, un couloir ou un objet pour le sélectionner, puis faites-le glisser. Les poignées rondes changent la taille d’une salle.', pan: 'Rien ne se dessine : faites défiler le plan, ou choisissez un outil.',
 };
-const LABELS = { ...Object.fromEntries([...TERRAINS, ...SHAPES, ...SYMBOLS].map((t) => [t.id, t.label])), erase: 'Gomme', pan: 'Déplacer' };
+const LABELS = { ...Object.fromEntries([...TERRAINS, ...SHAPES, ...SYMBOLS].map((t) => [t.id, t.label])), erase: 'Gomme', select: 'Modifier', pan: 'Déplacer' };
 const SYMBOL_HINT = 'Touchez une case pour poser le symbole ; touchez-le à nouveau pour l’enlever.';
 export const toolHint = (tool) => HINTS[tool] || SYMBOL_HINT;
 
@@ -23,9 +25,30 @@ export const mapStatus = (m, tool) => `<div class="map-status">
           <button type="button" class="btn small" data-action="map-zoom" data-step="-6" aria-label="Réduire">${ico('minus')}</button>
           <button type="button" class="btn small" data-action="map-zoom" data-step="6" aria-label="Agrandir">${ico('plus')}</button>
           <button type="button" class="btn small" data-action="map-fit">${ico('map')} Vue d’ensemble</button>
-          <button type="button" class="btn small" data-action="map-undo" data-place="canvas">${ico('undo')} Annuler</button>
+          <button type="button" class="btn small" data-action="map-undo" data-place="canvas" title="Annuler">${ico('undo')} <span class="lbl">Annuler</span></button>
+          <button type="button" class="btn small" data-action="map-redo" title="Rétablir">${ico('redo')} <span class="lbl">Rétablir</span></button>
           ${tool === 'pan' ? '' : `<button type="button" class="btn small" data-action="map-tool" data-tool="pan" data-place="canvas">Arrêter de dessiner</button>`}
         </div>`;
+
+// Sélection en cours (outil « Modifier »), ou null si le plan a changé depuis.
+export const currentSelection = (ctx, m = currentMap(ctx)) => (m && currentTool(ctx) === 'select' && isCurrent(ctx.ui.mapSel, m) ? ctx.ui.mapSel : null);
+
+function selectionLabel(sel, m) {
+  if (sel.type === 'token') return SYMBOLS.find((t) => t.id === sel.tokens[0].k).label;
+  if (sel.type === 'corridor') return `Couloir : ${sel.cells.length} case${sel.cells.length > 1 ? 's' : ''}`;
+  const b = selectionBox(sel); return `Salle ${shapeSize(m, 'room', b.x0, b.y0, b.x1, b.y1)}`;
+}
+
+// Zone de dessin : le plan défile dans #map-scroll, seule la partie visible est dessinée ; la barre de la
+// sélection flotte au-dessus, sans déplacer le plan.
+export function mapBoard(m, ctx) {
+  const sel = currentSelection(ctx, m);
+  const act = (attr, icon, label, cls = '') => `<button type="button" class="btn small ${cls}" ${attr}>${ico(icon)} ${label}</button>`;
+  return `<div class="map-board">
+          <div class="tbl-wrap map-scroll" id="map-scroll"><div id="map-space"><canvas id="map-canvas" aria-label="Plan ${esc(m.name)}"></canvas><canvas id="map-over" aria-hidden="true"></canvas></div></div>
+          ${sel ? `<div class="map-sel" role="toolbar" aria-label="Modifier la sélection"><b>${esc(selectionLabel(sel, m))}</b>
+            ${act('data-action="map-sel-copy"', 'copy', 'Copier')}${sel.type === 'token' ? '' : act('data-action="map-sel-rotate"', 'rotate', 'Tourner')}${act('data-action="map-sel-remove"', 'trash', 'Supprimer', 'danger')}${act('data-action="map-sel-done"', 'check', 'Terminé', 'primary')}</div>` : ''}</div>`;
+}
 
 // Connecteurs du plan : choix du plan de destination.
 export function portalList(m, maps) {
@@ -60,9 +83,38 @@ export function mountEditor(root, ctx) {
   const box = root.querySelector('#map-scroll');
   const fitCols = Math.ceil(box.clientWidth / cell), fitRows = Math.ceil((box.clientHeight || window.innerHeight * 0.6) / cell);
   const view = mapView(m, { margin: Math.max(8, Math.ceil(fitCols / 2), Math.ceil(fitRows / 2)), minCols: fitCols, minRows: fitRows });
-  const redraw = (preview) => drawMap(canvas, m, cell, { view, preview });
-  const changed = () => { m.updatedAt = nowIso(); ctx.save(); };
-  const pos = (e) => { const r = canvas.getBoundingClientRect(); return { x: view.x + Math.floor((e.clientX - r.left) / cell), y: view.y + Math.floor((e.clientY - r.top) / cell) }; };
+  const space = root.querySelector('#map-space'), over = root.querySelector('#map-over');
+  space.style.width = view.cols * cell + 'px'; space.style.height = view.rows * cell + 'px';
+  Object.assign(space.dataset, { x0: view.x, y0: view.y, cell });
+  // fenêtre dessinée : la partie visible et un tiers d'écran autour ; elle suit le défilement
+  let win = null;
+  const seen = () => ({ x0: box.scrollLeft / cell, y0: box.scrollTop / cell, x1: (box.scrollLeft + box.clientWidth) / cell, y1: (box.scrollTop + box.clientHeight) / cell });
+  const span = (a, b, extra, max) => { const lo = Math.max(0, Math.floor(a - extra)), hi = Math.min(max, Math.ceil(b + extra)); return [lo, Math.max(1, hi - lo)]; };
+  const redraw = () => {
+    const v = seen();
+    const [x, cols] = span(v.x0, v.x1, fitCols / 3, view.cols), [y, rows] = span(v.y0, v.y1, fitRows / 3, view.rows);
+    win = { x: view.x + x, y: view.y + y, cols, rows };
+    for (const cv of [canvas, over]) { cv.style.left = x * cell + 'px'; cv.style.top = y * cell + 'px'; }
+    drawMap(canvas, m, cell, { view: win }); overlay();
+  };
+  const follow = () => { // redessine dès que la partie visible sort de la fenêtre dessinée
+    const v = seen(), x = win.x - view.x, y = win.y - view.y;
+    if (v.x0 < x || v.y0 < y || Math.min(v.x1, view.cols) > x + win.cols || Math.min(v.y1, view.rows) > y + win.rows) redraw();
+  };
+  // une case peinte ou gommée : seul son voisinage est redessiné
+  const redrawAt = (p) => drawMap(canvas, m, cell, { view: win, region: { x: p.x - 2, y: p.y - 2, cols: 5, rows: 5 } });
+  let preview = null;
+  const sel = currentSelection(ctx, m);
+  const marks = (x) => x && { cells: (x.cells.length ? x.cells : x.tokens).map((c) => [c.x, c.y]), box: x.kind ? selectionBox(x) : null };
+  let shown = marks(sel);
+  const overlay = () => {
+    const v = seen(), px = (n, o) => (n + (o === 'x' ? view.x - win.x : view.y - win.y)) * cell;
+    drawOverlay(over, win, cell, { preview, selection: shown, clip: { x0: px(v.x0, 'x'), y0: px(v.y0, 'y'), x1: px(v.x1, 'x'), y1: px(v.y1, 'y') } });
+  };
+  let queued = 0; // au plus un dessin du calque par image affichée
+  const show = (p) => { preview = p; if (!queued) queued = requestAnimationFrame(() => { queued = 0; if (over.isConnected) overlay(); }); };
+  const changed = () => { m.updatedAt = nowIso(); if (ctx.ui.mapRedo) delete ctx.ui.mapRedo[m.id]; ctx.save(); };
+  const pos = (e) => { const r = space.getBoundingClientRect(); return { x: view.x + Math.floor((e.clientX - r.left) / cell), y: view.y + Math.floor((e.clientY - r.top) / cell) }; };
   const clamp = (p) => ({ x: Math.max(view.x, Math.min(view.x + view.cols - 1, p.x)), y: Math.max(view.y, Math.min(view.y + view.rows - 1, p.y)) });
   const brush = (p) => (tool === 'erase' ? !!eraseAt(m, p.x, p.y) : paint(m, p.x, p.y, tool));
   const dim = root.querySelector('#map-dim'); const dimIdle = dim.textContent;
@@ -70,58 +122,121 @@ export function mountEditor(root, ctx) {
   const showShape = (d) => {
     const label = shapeSize(m, tool, d.x0, d.y0, d.x1, d.y1);
     dim.textContent = `${SHAPES.find((t) => t.id === tool).label} : ${label}`;
-    redraw({ shape: tool, label, cells: shapeCells(m, tool, d.x0, d.y0, d.x1, d.y1) });
+    show({ shape: tool, label, cells: shapeCells(m, tool, d.x0, d.y0, d.x1, d.y1) });
   };
 
   const icons = () => root.querySelectorAll('canvas.tool-ic').forEach((cv) => drawToolIcon(cv, m));
   icons();
   root.querySelectorAll('canvas.amb-ic').forEach(drawAmbience);
   // un doigt fait défiler (outil Déplacer) ou dessine ; deux doigts zooment le plan, jamais la page
-  canvas.style.touchAction = tool === 'pan' ? 'pan-x pan-y' : 'none';
-  redraw();
-  // images de l'ambiance arrivées après le premier dessin : redessiner, sauf pendant un tracé (qui redessine déjà)
-  loadSkin(m)?.then(() => { if (canvas.isConnected) { icons(); if (!drag) redraw(); } });
+  space.style.touchAction = tool === 'pan' ? 'pan-x pan-y' : 'none';
+  // images de l'ambiance arrivées après le premier dessin : redessiner
+  loadSkin(m)?.then(() => { if (canvas.isConnected) { icons(); redraw(); } });
   // position de lecture gardée en cases (centre de la fenêtre) : stable quand le plan s'agrandit ou au zoom
   const saved = ctx.ui.mapCenter?.[m.id];
   const b = contentBounds(m);
   const center = saved || (b ? { x: (b.x0 + b.x1 + 1) / 2, y: (b.y0 + b.y1 + 1) / 2 } : { x: view.x + view.cols / 2, y: view.y + view.rows / 2 });
   box.scrollLeft = (center.x - view.x) * cell - box.clientWidth / 2;
   box.scrollTop = (center.y - view.y) * cell - box.clientHeight / 2;
+  redraw();
   box.onscroll = () => {
     if (zoom) return;
+    follow();
     (ctx.ui.mapCenter ||= {})[m.id] = { x: view.x + (box.scrollLeft + box.clientWidth / 2) / cell, y: view.y + (box.scrollTop + box.clientHeight / 2) / cell };
   };
 
   let drag = null;
   // outil « Déplacer » : toucher un connecteur ouvre le plan de destination
-  canvas.onclick = (e) => {
+  space.onclick = (e) => {
     if (tool !== 'pan') return;
     const p = pos(e); const t = tokenAt(m, p.x, p.y);
     if (t?.k === 'portal' && ctx.db.maps.some((x) => x.id === t.to)) { ctx.ui.mapId = t.to; ctx.render({ keepScroll: true }); }
   };
   // geste interrompu (deuxième doigt, appel système…) : tout ce qu'il a tracé est retiré
-  const cancel = () => { if (!drag) return; drag = null; popUndo(stacks, m); dim.textContent = dimIdle; redraw(); };
-  canvas.onpointerdown = (e) => {
+  const cancel = () => {
+    if (!drag) return;
+    const d = drag; drag = null; preview = null; shown = marks(sel); dim.textContent = dimIdle;
+    if (d.edit) overlay(); else { popUndo(stacks, m); redraw(); }
+  };
+
+  // Outil « Modifier ». Toucher sélectionne ; seule une sélection déjà faite se déplace, et ses poignées la
+  // redimensionnent. Glisser ailleurs fait défiler le plan : on ne déplace rien par erreur.
+  const handleAt = (e) => {
+    if (!sel?.kind) return null;
+    const r = space.getBoundingClientRect(); const x = e.clientX - r.left + view.x * cell, y = e.clientY - r.top + view.y * cell;
+    const b = selectionBox(sel); const reach = Math.max(9, Math.min(22, (Math.min(b.x1 - b.x0, b.y1 - b.y0) + 1) * cell / 3));
+    let best = null, d = reach;
+    for (const h of handlesOf(b)) { const n = Math.hypot(h[2] * cell - x, h[3] * cell - y); if (n < d) { d = n; best = h; } }
+    return best;
+  };
+  const editStart = (e, p) => {
+    const handle = handleAt(e);
+    drag = { edit: true, x: e.clientX, y: e.clientY, p, next: null,
+      ...(handle ? { mode: 'resize', handle } : sel && selectionHas(sel, p.x, p.y) ? { mode: 'move' } : { mode: 'scroll', left: box.scrollLeft, top: box.scrollTop }) };
+  };
+  const editMove = (e, p) => {
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 7) return;
+    drag.moved = true;
+    if (drag.mode === 'scroll') { box.scrollLeft = drag.left + drag.x - e.clientX; box.scrollTop = drag.top + drag.y - e.clientY; return; }
+    // déplacement : case sous le doigt ; poignée : nombre de cases parcourues par le bord tiré
+    const q = drag.mode === 'move' ? clamp(p) : { x: Math.round((e.clientX - drag.x) / cell), y: Math.round((e.clientY - drag.y) / cell) };
+    if (drag.at && drag.at.x === q.x && drag.at.y === q.y) return;
+    drag.at = q;
+    let label;
+    if (drag.mode === 'move') {
+      const dx = q.x - drag.p.x, dy = q.y - drag.p.y;
+      drag.next = dx || dy ? moveSelection(sel, dx, dy) : null;
+      const n = (v, plus, minus) => (v ? `${Math.abs(v)} ${v > 0 ? plus : minus}` : '');
+      label = [n(dx, '→', '←'), n(dy, '↓', '↑')].filter(Boolean).join('  ') || 'Sur place';
+    } else {
+      const b = selectionBox(sel); const [hx, hy] = drag.handle;
+      const to = { x0: hx < 0 ? Math.min(b.x0 + q.x, b.x1) : b.x0, x1: hx > 0 ? Math.max(b.x1 + q.x, b.x0) : b.x1, y0: hy < 0 ? Math.min(b.y0 + q.y, b.y1) : b.y0, y1: hy > 0 ? Math.max(b.y1 + q.y, b.y0) : b.y1 };
+      drag.next = Object.keys(to).some((k) => to[k] !== b[k]) ? resizeSelection(sel, m, to) : null;
+      label = shapeSize(m, 'room', to.x0, to.y0, to.x1, to.y1);
+    }
+    dim.textContent = label;
+    shown = marks(drag.next || sel);
+    show({ shape: 'select', label, cells: shown.cells });
+  };
+  const editEnd = () => {
+    const d = drag; drag = null; preview = null; dim.textContent = dimIdle;
+    if (d.mode === 'scroll' || !d.moved) {
+      if (d.moved) return;
+      const p = d.p;
+      ctx.ui.mapSel = selectAt(m, p.x, p.y); // un objet posé dans la salle se choisit en le touchant
+      if (ctx.ui.mapSel || sel) ctx.render();
+      return;
+    }
+    const refused = d.next && blocked(d.next);
+    if (!d.next || refused) { shown = marks(sel); overlay(); if (refused) toast(refused); return; }
+    pushUndo(stacks, m); ctx.ui.mapSel = applySelection(m, d.next); changed();
+    if (covered(d.next)) toast('La salle en recouvre une autre : éloignez-la pour retrouver les cases recouvertes.');
+    ctx.render();
+  };
+  space.onpointerdown = (e) => {
     if (tool === 'pan' || (e.button !== undefined && e.button > 0)) return;
     if (drag || e.isPrimary === false) { cancel(); return; }
     e.preventDefault();
     const p = pos(e);
+    try { space.setPointerCapture(e.pointerId); } catch { /* sans capture */ }
+    if (tool === 'select') { editStart(e, p); return; }
     pushUndo(stacks, m);
     if (SHAPE_IDS.includes(tool)) { const q = clamp(p); drag = { shape: true, x0: q.x, y0: q.y, x1: q.x, y1: q.y }; showShape(drag); }
-    else if (tool === 'erase' || TERRAIN_IDS.includes(tool)) { drag = { dirty: brush(p) }; redraw(); }
+    else if (tool === 'erase' || TERRAIN_IDS.includes(tool)) { drag = { dirty: brush(p) }; if (drag.dirty) redrawAt(p); }
     else drag = { symbol: true, x: p.x, y: p.y }; // posé au lever du doigt : un pincement ne pose rien
-    try { canvas.setPointerCapture(e.pointerId); } catch { /* sans capture */ }
   };
-  canvas.onpointermove = (e) => {
+  space.onpointermove = (e) => {
     if (!drag) return;
     const p = pos(e);
     if (drag.symbol) return;
+    if (drag.edit) { editMove(e, p); return; }
     if (drag.shape) { const q = clamp(p); drag.x1 = q.x; drag.y1 = q.y; showShape(drag); }
-    else if (brush(p)) { drag.dirty = true; redraw(); }
+    else if (brush(p)) { drag.dirty = true; redrawAt(p); }
   };
-  canvas.onpointercancel = cancel;
-  canvas.onpointerup = () => {
+  space.onpointercancel = cancel;
+  space.onpointerup = () => {
     if (!drag) return;
+    if (drag.edit) { editEnd(); return; }
     if (drag.symbol) { // la légende change si un repère est posé ou retiré
       const { x, y } = drag; drag = null;
       placeToken(m, x, y, tool); changed();
@@ -132,8 +247,8 @@ export function mountEditor(root, ctx) {
     const tap = drag.shape && drag.x0 === drag.x1 && drag.y0 === drag.y1;
     const dirty = drag.shape ? !tap && applyShape(m, tool, drag.x0, drag.y0, drag.x1, drag.y1) > 0 : drag.dirty;
     dim.textContent = tap ? 'Glissez pour tracer : un simple toucher ne crée rien.' : dimIdle;
-    drag = null;
-    if (dirty) { changed(); ctx.render(); } else { dropUndo(stacks, m); redraw(); }
+    drag = null; preview = null;
+    if (dirty) { changed(); ctx.render(); } else { dropUndo(stacks, m); overlay(); }
   };
 
   // Zoom à deux doigts (et Ctrl + molette, ou pincement du pavé tactile) : aperçu immédiat par mise à
@@ -142,12 +257,12 @@ export function mountEditor(root, ctx) {
   const zoomStart = (cx, cy) => {
     const r = box.getBoundingClientRect();
     zoom = { mx: view.x + (box.scrollLeft + cx - r.left) / cell, my: view.y + (box.scrollTop + cy - r.top) / cell, next: cell };
-    canvas.style.transformOrigin = '0 0';
+    space.style.transformOrigin = '0 0';
   };
   const zoomTo = (next, cx, cy) => {
     zoom.next = Math.max(CELL_MIN, Math.min(CELL_MAX, next));
     const r = box.getBoundingClientRect();
-    canvas.style.transform = `scale(${zoom.next / cell})`;
+    space.style.transform = `scale(${zoom.next / cell})`;
     box.scrollLeft = (zoom.mx - view.x) * zoom.next - (cx - r.left);
     box.scrollTop = (zoom.my - view.y) * zoom.next - (cy - r.top);
   };
@@ -156,7 +271,7 @@ export function mountEditor(root, ctx) {
     const z = zoom; zoom = null;
     (ctx.ui.mapCenter ||= {})[m.id] = { x: view.x + (box.scrollLeft + box.clientWidth / 2) / z.next, y: view.y + (box.scrollTop + box.clientHeight / 2) / z.next };
     const next = Math.round(z.next);
-    if (next === cell) { canvas.style.transform = ''; return; }
+    if (next === cell) { space.style.transform = ''; follow(); return; }
     ctx.ui.mapCell = next;
     ctx.render();
   };

@@ -1,5 +1,5 @@
 // Dessin d'un plan de donjon sur un canvas (écran Plans, export PNG, impression).
-import { cellAt, noteNumbers, portalLetters, mapView, wallEdges, wallCorners, doorSide, TERRAINS } from '../../data/maps.js';
+import { cellAt, noteNumbers, portalLetters, mapView, cellsIn, wallEdges, wallCorners, doorSide, TERRAINS } from '../../data/maps.js';
 import { skinFor, loadSkin } from './textures.js';
 import { PROPS, drawProp } from './mapprops.js';
 
@@ -61,10 +61,27 @@ function drawLink(g, ax, ay, bx, by, r) {
   g.restore();
 }
 
+// Arêtes bout à bout réunies en longs traits : [x, y, d, longueur]. Bien plus rapide à tracer.
+function wallRuns(edges) {
+  const lines = new Map();
+  for (const e of edges) { const k = e.d + (e.d === 'h' ? e.y : e.x); if (!lines.has(k)) lines.set(k, { d: e.d, at: e.d === 'h' ? e.y : e.x, from: [] }); lines.get(k).from.push(e.d === 'h' ? e.x : e.y); }
+  const out = [];
+  for (const { d, at, from } of lines.values()) {
+    from.sort((a, b) => a - b);
+    for (let i = 0; i < from.length;) { let j = i + 1; while (j < from.length && from[j] === from[j - 1] + 1) j++; out.push(d === 'h' ? [from[i], at, d, j - i] : [at, from[i], d, j - i]); i = j; }
+  }
+  return out;
+}
+function strokeRuns(g, runs, cell, d = 0) {
+  g.beginPath();
+  for (const [x, y, dir, n] of runs) { const px = x * cell + d, py = y * cell + d; g.moveTo(px, py); g.lineTo(px + (dir === 'h' ? n * cell : 0), py + (dir === 'v' ? n * cell : 0)); }
+  g.stroke();
+}
+
 // Murs texturés : ombre portée, contour sombre, matière, puis une pierre à chaque angle détecté.
 function drawWalls(g, edges, cell, skin) {
   const w = cell * 0.3;
-  const path = (d = 0) => { g.beginPath(); for (const e of edges) { const x = e.x * cell + d, y = e.y * cell + d; g.moveTo(x, y); g.lineTo(x + (e.d === 'h' ? cell : 0), y + (e.d === 'v' ? cell : 0)); } g.stroke(); };
+  const runs = wallRuns(edges); const path = (d = 0) => strokeRuns(g, runs, cell, d);
   g.save(); g.lineCap = 'square';
   g.strokeStyle = 'rgba(0,0,0,.3)'; g.lineWidth = w; path(cell * 0.1);
   g.strokeStyle = '#141416'; g.lineWidth = w + Math.max(1.5, cell / 14); path();
@@ -83,10 +100,10 @@ function drawWalls(g, edges, cell, skin) {
 }
 
 // Bord d'un terrain (eau, lave, fosse…) là où il touche un autre terrain.
-function drawShores(g, m, cell) {
+function drawShores(g, m, cell, cells) {
   g.save(); g.lineCap = 'round'; g.lineWidth = Math.max(1.5, cell / 9); g.strokeStyle = 'rgba(20,18,16,.38)'; g.beginPath();
-  for (const [k, v] of Object.entries(m.cells)) {
-    const [x, y] = k.split(',').map(Number); const e = cellAt(m, x + 1, y), s = cellAt(m, x, y + 1);
+  for (const [x, y, v] of cells) {
+    const e = cellAt(m, x + 1, y), s = cellAt(m, x, y + 1);
     if (e && e !== v) { g.moveTo((x + 1) * cell, y * cell); g.lineTo((x + 1) * cell, (y + 1) * cell); }
     if (s && s !== v) { g.moveTo(x * cell, (y + 1) * cell); g.lineTo((x + 1) * cell, (y + 1) * cell); }
   }
@@ -112,7 +129,10 @@ export function drawToolIcon(cv, m = null) {
   else if (k === 'round') { g.fillStyle = FLOOR; g.beginPath(); g.ellipse(S / 2, S / 2, S / 2 - 6, S / 2 - 12, 0, 0, 7); g.fill(); g.stroke(); }
   else if (k === 'link') { drawLink(g, 12, S - 14, S - 12, 14, 9); }
   else if (k === 'corridor') { g.strokeStyle = INK; g.lineWidth = 16; g.lineCap = 'butt'; g.lineJoin = 'miter'; g.beginPath(); g.moveTo(4, 16); g.lineTo(S - 16, 16); g.lineTo(S - 16, S - 4); g.stroke(); g.strokeStyle = FLOOR; g.lineWidth = 10; g.stroke(); }
-  else if (k === 'erase' || k === 'wipe') {
+  else if (k === 'select') { // cadre de sélection et poignées
+    g.setLineDash([6, 5]); g.strokeRect(10, 10, S - 20, S - 20); g.setLineDash([]);
+    for (const [x, y] of [[10, 10], [S - 10, 10], [10, S - 10], [S - 10, S - 10]]) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fillStyle = GOLD; g.fill(); g.stroke(); }
+  } else if (k === 'erase' || k === 'wipe') {
     g.fillStyle = ROCK; g.fillRect(10, 10, S - 20, S - 20);
     if (k === 'wipe') { g.setLineDash([5, 5]); g.strokeStyle = GOLD; g.strokeRect(5, 5, S - 10, S - 10); g.setLineDash([]); }
     g.strokeStyle = '#fff'; g.lineWidth = 4; g.beginPath(); g.moveTo(20, 20); g.lineTo(S - 20, S - 20); g.moveTo(S - 20, 20); g.lineTo(20, S - 20); g.stroke();
@@ -123,7 +143,7 @@ export function drawToolIcon(cv, m = null) {
 }
 
 // Forme en cours de tracé : cases surlignées et étiquette de dimension, toujours lisible dans le plan.
-function drawPreview(g, p, cell, W, H) {
+function drawPreview(g, p, cell, clip) {
   const wipe = p.shape === 'wipe';
   g.fillStyle = wipe ? 'rgba(163,56,46,.4)' : 'rgba(212,166,86,.45)';
   let ax = Infinity, ay = Infinity, bx = -Infinity, by = -Infinity;
@@ -135,59 +155,115 @@ function drawPreview(g, p, cell, W, H) {
   g.font = '700 13px system-ui, sans-serif';
   const tw = g.measureText(p.label).width + 14, th = 24;
   let lx = (ax + bx + 1) * cell / 2 - tw / 2, ly = ay * cell - th - 6;
-  if (ly < 2) ly = (by + 1) * cell + 6;            // pas de place au-dessus : en dessous
-  if (ly + th > H - 2) ly = ay * cell + 4;          // ni en dessous : à l'intérieur
-  lx = Math.max(2, Math.min(W - tw - 2, lx));
+  if (ly < clip.y0 + 2) ly = (by + 1) * cell + 6;            // pas de place au-dessus : en dessous
+  if (ly + th > clip.y1 - 2) ly = Math.max(clip.y0 + 4, ay * cell + 4);          // ni en dessous : à l'intérieur
+  lx = Math.max(clip.x0 + 2, Math.min(clip.x1 - tw - 2, lx));
   g.fillStyle = INK; g.beginPath(); g.roundRect(lx, ly, tw, th, 6); g.fill();
   g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(p.label, lx + tw / 2, ly + th / 2 + 1);
 }
 
+
+// Poignées d'une salle sélectionnée : coins et milieux de côtés, [sens x, sens y, x, y] en cases.
+export function handlesOf(b) {
+  const xs = [b.x0, (b.x0 + b.x1 + 1) / 2, b.x1 + 1], ys = [b.y0, (b.y0 + b.y1 + 1) / 2, b.y1 + 1];
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [1, 0], [0, 1], [-1, 0]].map(([hx, hy]) => [hx, hy, xs[hx + 1], ys[hy + 1]]);
+}
+
+// Calque au-dessus du plan : tracé ou déplacement en cours, salle sélectionnée. Redessiné seul, sans
+// toucher au plan : le geste reste fluide même sur un très grand donjon.
+// clip : partie visible, en pixels du calque, où garder l'étiquette de dimension.
+export function drawOverlay(canvas, view, cell, { preview = null, selection = null, clip }, scale = window.devicePixelRatio || 1) {
+  const W = view.cols * cell, H = view.rows * cell;
+  const w = Math.round(W * scale), h = Math.round(H * scale);
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; }
+  const g = canvas.getContext('2d');
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.setTransform(scale, 0, 0, scale, 0, 0);
+  if (selection) {
+    g.save(); g.translate(-view.x * cell, -view.y * cell);
+    const has = new Set(selection.cells.map(([x, y]) => x + ',' + y));
+    g.fillStyle = 'rgba(232,184,84,.22)'; g.beginPath();
+    for (const [x, y] of selection.cells) g.rect(x * cell, y * cell, cell, cell);
+    g.fill();
+    g.beginPath(); // contour de la sélection
+    for (const [x, y] of selection.cells) {
+      const px = x * cell, py = y * cell;
+      if (!has.has(x + ',' + (y - 1))) { g.moveTo(px, py); g.lineTo(px + cell, py); }
+      if (!has.has(x + ',' + (y + 1))) { g.moveTo(px, py + cell); g.lineTo(px + cell, py + cell); }
+      if (!has.has((x - 1) + ',' + y)) { g.moveTo(px, py); g.lineTo(px, py + cell); }
+      if (!has.has((x + 1) + ',' + y)) { g.moveTo(px + cell, py); g.lineTo(px + cell, py + cell); }
+    }
+    g.lineCap = 'round'; g.strokeStyle = INK; g.lineWidth = 6; g.stroke(); g.strokeStyle = '#f2c65e'; g.lineWidth = 3; g.stroke();
+    if (selection.box) for (const [, , x, y] of handlesOf(selection.box)) { g.beginPath(); g.arc(x * cell, y * cell, 8, 0, 7); g.fillStyle = '#fff'; g.fill(); g.strokeStyle = INK; g.lineWidth = 2; g.stroke(); }
+    g.restore();
+  }
+  if (preview) drawPreview(g, { ...preview, cells: preview.cells.map(([x, y]) => [x - view.x, y - view.y]) }, cell, clip || { x0: 0, y0: 0, x1: W, y1: H });
+}
+
 // view : zone affichée { x, y, cols, rows } en cases (par défaut le dessin et une case de marge).
-// preview : { shape, cells: [[x, y]…], label }
+// region : ne redessine que cette partie d'un canvas déjà dessiné avec la même vue (case peinte…).
 // plain : dessin au trait quelle que soit l'ambiance (impression en noir et blanc)
-export function drawMap(canvas, m, cell, { view = mapView(m, { minCols: 8, minRows: 6 }), preview = null, scale = window.devicePixelRatio || 1, plain = false } = {}) {
+export function drawMap(canvas, m, cell, { view = mapView(m, { minCols: 8, minRows: 6 }), region = null, scale = window.devicePixelRatio || 1, plain = false } = {}) {
   const W = view.cols * cell, H = view.rows * cell;
   // un très grand plan reste dessinable : la finesse baisse avant la limite des navigateurs
   scale = Math.max(0.1, Math.min(scale, 16000 / W, 16000 / H, Math.sqrt(1.2e8 / (W * H))));
-  canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale);
-  canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
-  canvas.dataset.x0 = view.x; canvas.dataset.y0 = view.y; canvas.dataset.cell = cell;
   const g = canvas.getContext('2d');
+  if (!region) {
+    canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale);
+    canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+  }
+  const area = region || view;
+  g.save();
+  if (region) { // bords au pixel près, pour ne laisser aucune couture
+    const k = cell * scale, x = Math.floor((region.x - view.x) * k), y = Math.floor((region.y - view.y) * k);
+    g.setTransform(1, 0, 0, 1, 0, 0); g.beginPath(); g.rect(x, y, Math.ceil(region.cols * k) + 1, Math.ceil(region.rows * k) + 1); g.clip();
+  }
   g.setTransform(scale, 0, 0, scale, 0, 0);
   const skin = plain ? null : skinFor(g, m, cell);
   const toPlan = () => g.setTransform(scale, 0, 0, scale, -view.x * cell * scale, -view.y * cell * scale); // coordonnées du plan
   if (skin) { // roche texturée, calée sur les cases du plan
-    toPlan(); g.fillStyle = skin('rock'); g.fillRect(view.x * cell, view.y * cell, W, H);
+    toPlan(); g.fillStyle = skin('rock'); g.fillRect((area.x - 1) * cell, (area.y - 1) * cell, (area.cols + 2) * cell, (area.rows + 2) * cell);
   } else { // roche pleine, hachurée
     g.fillStyle = ROCK; g.fillRect(0, 0, W, H);
     g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = 1;
-    g.beginPath(); for (let i = -H; i < W; i += 8) { g.moveTo(i, 0); g.lineTo(i + H, H); } g.stroke();
+    const i0 = -H - (((view.x - view.y) * cell - H) % 8 + 8) % 8; // hachures calées sur le plan
+    g.beginPath(); for (let i = i0; i < W; i += 8) { g.moveTo(i, 0); g.lineTo(i + H, H); } g.stroke();
     toPlan();
   }
-  // terrains
-  for (const [k, v] of Object.entries(m.cells)) {
-    const [x, y] = k.split(',').map(Number);
-    if (skin) { g.fillStyle = skin(v); g.fillRect(x * cell, y * cell, cell, cell); } else drawTerrain(g, v, x * cell, y * cell, cell);
-    g.strokeStyle = skin ? 'rgba(0,0,0,.2)' : GRID; g.lineWidth = 1; g.strokeRect(x * cell + 0.5, y * cell + 0.5, cell - 1, cell - 1);
-  }
+  // seules les cases visibles sont dessinées, avec la marge qu'il faut pour reconnaître les angles
+  const near = { x: area.x - 4, y: area.y - 4, cols: area.cols + 8, rows: area.rows + 8 };
+  const cells = cellsIn(m, near);
+  if (skin) { // un seul remplissage par matière
+    const byKind = new Map();
+    for (const c of cells) { if (!byKind.has(c[2])) byKind.set(c[2], []); byKind.get(c[2]).push(c); }
+    for (const [v, list] of byKind) {
+      g.fillStyle = skin(v);
+      const has = new Set(list.map(([x, y]) => x + ',' + y));
+      for (const [x, y] of list) { // cases voisines réunies en bandes
+        if (has.has((x - 1) + ',' + y)) continue;
+        let n = 1; while (has.has((x + n) + ',' + y)) n++;
+        g.fillRect(x * cell, y * cell, n * cell, cell);
+      }
+    }
+  } else for (const [x, y, v] of cells) drawTerrain(g, v, x * cell, y * cell, cell);
+  g.strokeStyle = skin ? 'rgba(0,0,0,.2)' : GRID; g.lineWidth = 1; g.beginPath();
+  for (const [x, y] of cells) g.rect(x * cell + 0.5, y * cell + 0.5, cell - 1, cell - 1);
+  g.stroke();
   // murs : autour du sol, et entre deux pièces collées l'une à l'autre
-  const edges = wallEdges(m);
-  if (skin) { drawShores(g, m, cell); drawWalls(g, edges, cell, skin); } else {
+  const edges = wallEdges(m, near);
+  if (skin) { drawShores(g, m, cell, cells); drawWalls(g, edges, cell, skin); } else {
     g.strokeStyle = INK; g.lineWidth = Math.max(2, cell / 8); g.lineCap = 'square';
-    g.beginPath();
-    for (const e of edges) { g.moveTo(e.x * cell, e.y * cell); g.lineTo((e.x + (e.d === 'h' ? 1 : 0)) * cell, (e.y + (e.d === 'v' ? 1 : 0)) * cell); }
-    g.stroke();
+    strokeRuns(g, wallRuns(edges), cell);
   }
   for (const l of m.links) drawLink(g, (l.x0 + 0.5) * cell, (l.y0 + 0.5) * cell, (l.x1 + 0.5) * cell, (l.y1 + 0.5) * cell, cell * 0.3);
   const nums = noteNumbers(m), letters = portalLetters(m);
   for (const t of m.tokens) {
-    // porte contre un mur entre deux pièces : dessinée dans ce mur, elle relie les deux pièces
+    if (t.x < near.x || t.y < near.y || t.x >= near.x + near.cols || t.y >= near.y + near.rows) continue;
+    // porte contre un mur : dessinée dans ce mur
     const side = doorSide(m, t);
     const off = { e: [0.5, 0], w: [-0.5, 0], s: [0, 0.5], n: [0, -0.5] }[side] || [0, 0];
     drawSymbol(g, t.k, (t.x + 0.5 + off[0]) * cell, (t.y + 0.5 + off[1]) * cell, cell, nums.get(t.id) ?? letters.get(t.id), m, t.x, t.y, side ? side === 'n' || side === 's' : null, skin);
   }
-  g.setTransform(scale, 0, 0, scale, 0, 0);
-  if (preview) drawPreview(g, { ...preview, cells: preview.cells.map(([x, y]) => [x - view.x, y - view.y]) }, cell, W, H);
+  g.restore();
 }
 
 // Vignette d'une ambiance : une petite salle avec un angle, une porte et de l'eau.

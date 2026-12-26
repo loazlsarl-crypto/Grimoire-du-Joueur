@@ -1,14 +1,35 @@
 // Plans de donjon : gestion des plans, outils, annulation, export PNG et impression.
-import { newMap, cloneMap, noteNumbers, mapGraph, unlinkMap, pushUndo, popUndo, contentBounds, extentLabel } from '../data/maps.js';
+import { newMap, cloneMap, noteNumbers, mapGraph, unlinkMap, pushUndo, stepHistory, contentBounds, extentLabel } from '../data/maps.js';
+import { copySelection, rotateSelection, applySelection, removeSelection, covered } from '../data/mapedit.js';
 import { AMBIENCES, AMBIENCE_IDS, DEFAULT_AMBIENCE } from '../data/ambiences.js';
 import { nowIso, markDeleted } from '../data/model.js';
 import { openDialog, confirmDialog, toast } from '../ui/dialogs.js';
 import { buildMapPrint } from '../ui/print.js';
 import { loadSkin } from '../ui/components/textures.js';
+import { currentSelection } from '../ui/components/mapeditor.js';
 import { drawMap, drawAmbience, currentMap, cellSize, CELL_MIN, CELL_MAX } from '../ui/components/mapcanvas.js';
 import { printHtml } from './backup.js';
 
 const changed = (ctx, m) => { m.updatedAt = nowIso(); ctx.save(); };
+// tracé modifié : ce qui avait été annulé ne peut plus être rétabli
+const drawn = (ctx, m) => { if (ctx.ui.mapRedo) delete ctx.ui.mapRedo[m.id]; changed(ctx, m); ctx.render(); };
+const history = (ctx, from, to, empty) => {
+  const m = currentMap(ctx);
+  if (!m) return;
+  if (!stepHistory(ctx.ui[from] ||= {}, ctx.ui[to] ||= {}, m)) { toast(empty); return; }
+  changed(ctx, m); ctx.render();
+};
+// applique une opération à la sélection (annulable) ; op retourne la nouvelle sélection, ou null
+const onSelection = (ctx, op, refused) => {
+  const m = currentMap(ctx); const sel = currentSelection(ctx, m);
+  if (!sel) return;
+  const next = op(sel, m);
+  if (!next) { toast(refused); return; }
+  pushUndo(ctx.ui.mapUndo ||= {}, m);
+  ctx.ui.mapSel = applySelection(m, next);
+  if (covered(next)) toast('La salle en recouvre une autre : éloignez-la pour retrouver les cases recouvertes.');
+  drawn(ctx, m);
+};
 const open = (ctx, m) => { ctx.ui.mapId = m ? m.id : null; ctx.save(); ctx.render(); };
 
 // Image du plan à taille fixe, indépendante du zoom de l'écran.
@@ -68,19 +89,28 @@ export const actions = {
     ctx.render();
   },
 
-  'map-undo'(_b, ctx) {
-    const m = currentMap(ctx);
-    if (!m) return;
-    if (!popUndo(ctx.ui.mapUndo ||= {}, m)) { toast('Rien à annuler.'); return; }
-    changed(ctx, m); ctx.render();
+  'map-undo'(_b, ctx) { history(ctx, 'mapUndo', 'mapRedo', 'Rien à annuler.'); },
+  'map-redo'(_b, ctx) { history(ctx, 'mapRedo', 'mapUndo', 'Rien à rétablir.'); },
+
+  // salle, couloir ou objet sélectionné avec l'outil « Modifier »
+  'map-sel-copy'(_b, ctx) { onSelection(ctx, copySelection, 'Pas de place libre pour la copie.'); },
+  'map-sel-rotate'(_b, ctx) { onSelection(ctx, rotateSelection); },
+  'map-sel-remove'(_b, ctx) {
+    const m = currentMap(ctx); const sel = currentSelection(ctx, m);
+    if (!sel) return;
+    pushUndo(ctx.ui.mapUndo ||= {}, m);
+    removeSelection(m, sel); ctx.ui.mapSel = null;
+    toast('Supprimé. « Annuler » pour le retrouver.');
+    drawn(ctx, m);
   },
+  'map-sel-done'(_b, ctx) { ctx.ui.mapSel = null; ctx.render(); },
 
   async 'map-clear'(_b, ctx) {
     const m = currentMap(ctx);
     if (!m || !(await confirmDialog('Tout effacer ?', `Le dessin de « ${m.name} » sera effacé (annulable avec « Annuler »).`, { ok: 'Effacer', danger: true }))) return;
     pushUndo(ctx.ui.mapUndo ||= {}, m);
-    m.cells = {}; m.tokens = []; m.links = [];
-    changed(ctx, m); ctx.render();
+    m.cells = {}; m.rooms = {}; m.tokens = []; m.links = [];
+    drawn(ctx, m);
   },
 
   async 'map-del'(_b, ctx) {
@@ -89,7 +119,7 @@ export const actions = {
     ctx.db.maps.splice(ctx.db.maps.indexOf(m), 1);
     markDeleted(ctx.db, m.id);
     unlinkMap(ctx.db.maps, m.id);
-    if (ctx.ui.mapUndo) delete ctx.ui.mapUndo[m.id];
+    for (const k of ['mapUndo', 'mapRedo']) if (ctx.ui[k]) delete ctx.ui[k][m.id];
     open(ctx, ctx.db.maps[0]);
   },
 

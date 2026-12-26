@@ -580,3 +580,60 @@ test('plans : portes et fenêtres dans les murs extérieurs, objets de l’ambia
   assert.equal(doorSide(m, placeToken(m, 2, 2, 'door')), null, 'au milieu de la salle : sur sa case');
   for (const k of PROPS) assert.ok(SYM_IDS.includes(k), k);
 });
+
+import { selectAt, moveSelection, rotateSelection, resizeSelection, copySelection, applySelection, removeSelection, selectionBox, isCurrent, covered, blocked } from '../js/data/mapedit.js';
+import { stepHistory, cellsIn } from '../js/data/maps.js';
+const twoRooms = () => { // salle 4 × 3 (eau, porte à l'est, repère), couloir, salle 3 × 3
+  const m = newMap(); applyShape(m, 'room', 0, 0, 3, 2); applyShape(m, 'corridor', 4, 1, 6, 1); applyShape(m, 'room', 7, 0, 9, 2);
+  paint(m, 1, 1, 'water'); placeToken(m, 3, 1, 'door'); placeToken(m, 8, 1, 'note'); placeToken(m, 0, 0, 'note'); addLink(m, 0, 2, 8, 2);
+  return m;
+};
+const content = (m) => JSON.parse(JSON.stringify({ cells: m.cells, rooms: m.rooms, tokens: m.tokens, links: m.links }));
+const sorted = (o) => Object.entries(o).sort().map((e) => e.join('=')).join();
+
+test('plans : déplacer une salle emporte son contenu et rend ce qu’elle recouvrait', () => {
+  const m = twoRooms(); const before = content(m); const notes = [...noteNumbers(m).entries()];
+  let sel = selectAt(m, 2, 2);
+  assert.equal(sel.type, 'room'); assert.equal(sel.kind, 'room'); assert.equal(sel.cells.length, 12); assert.equal(sel.tokens.length, 2);
+  sel = applySelection(m, moveSelection(sel, 7, 0));
+  assert.ok(covered(sel) >= 9, 'recouvre l’autre salle'); assert.equal(m.cells['8,1'], 'water'); assert.equal(tokenAt(m, 10, 1).k, 'door');
+  assert.equal(m.links[0].x0, 7, 'le trait suit la salle');
+  sel = applySelection(m, moveSelection(sel, -7, 0));
+  assert.equal(sorted(m.cells), sorted(before.cells)); assert.equal(sorted(m.rooms), sorted(before.rooms));
+  assert.deepEqual(m.tokens, before.tokens); assert.deepEqual(m.links, before.links);
+  assert.deepEqual([...noteNumbers(m).entries()], notes, 'numéros de repères inchangés');
+  assert.ok(isCurrent(sel, m)); paint(m, 20, 20, 'floor'); m.cells = { ...m.cells }; assert.ok(!isCurrent(sel, m), 'sélection périmée après une autre modification');
+});
+
+test('plans : tourner, redimensionner, copier, supprimer', () => {
+  const m = twoRooms(); const before = sorted(m.cells);
+  let sel = selectAt(m, 2, 2);
+  sel = applySelection(m, rotateSelection(sel)); const b = selectionBox(sel); assert.deepEqual([b.x1 - b.x0 + 1, b.y1 - b.y0 + 1], [3, 4]);
+  for (let i = 0; i < 3; i++) sel = applySelection(m, rotateSelection(sel));
+  assert.equal(sorted(m.cells), before, 'quatre quarts de tour : retour au départ');
+  m.tokens.find((t) => t.k === 'note' && t.x === 0).label = 'Autel'; // saisi pendant la sélection
+  sel = applySelection(m, resizeSelection(sel, m, { x0: 0, y0: 0, x1: 5, y1: 4 }));
+  assert.equal(sel.cells.length, 30); assert.equal(tokenAt(m, 5, 1).k, 'door', 'la porte suit son mur'); assert.equal(m.cells['1,1'], 'water'); assert.equal(tokenAt(m, 0, 0).label, 'Autel');
+  sel = applySelection(m, resizeSelection(sel, m, { x0: 0, y0: 0, x1: 1, y1: 0 }));
+  assert.equal(sel.tokens.length, 2, 'aucun objet perdu en rétrécissant');
+  assert.equal(resizeSelection(sel, m, { x0: 0, y0: 0, x1: 0, y1: 0 }), null, 'refusé si les objets ne tiennent plus');
+  const n = Object.keys(m.cells).length, copy = applySelection(m, copySelection(sel, m));
+  assert.equal(covered(copy), 0); assert.equal(Object.keys(m.cells).length, n + 2); assert.notEqual(copy.cells[0].room, sel.cells[0].room);
+  assert.equal(new Set(m.tokens.map((t) => t.id)).size, m.tokens.length, 'identifiants uniques');
+  removeSelection(m, copy); assert.equal(Object.keys(m.cells).length, n); assert.equal(m.links.length, 1);
+  removeSelection(m, selectAt(m, 8, 0)); assert.equal(m.cells['8,1'], undefined); assert.equal(m.links.length, 0, 'trait retiré avec la salle');
+  assert.equal(selectAt(m, 50, 50), null, 'roche');
+  const r = newMap(); applyShape(r, 'round', 0, 0, 6, 6); const rs = selectAt(r, 3, 3); assert.equal(rs.kind, 'round');
+  assert.equal(resizeSelection(rs, r, { x0: 0, y0: 0, x1: 8, y1: 8 }).cells.length, shapeCells(null, 'round', 0, 0, 8, 8).length);
+});
+
+test('plans : objet seul, couloir, rétablir, dessin partiel', () => {
+  const m = twoRooms(); const t = selectAt(m, 8, 1);
+  assert.equal(t.type, 'token'); assert.match(blocked(moveSelection(t, 0, 5)), /sol/); assert.equal(blocked(moveSelection(t, 1, 1)), '');
+  assert.match(blocked(moveSelection(t, -5, 0)), /déjà/);
+  const c = selectAt(m, 5, 1); assert.equal(c.type, 'corridor'); assert.equal(c.cells.length, 3); assert.equal(resizeSelection(c, m, { x0: 0, y0: 0, x1: 1, y1: 1 }), null);
+  const undo = {}, redo = {}, a = content(m); pushUndo(undo, m); applySelection(m, moveSelection(c, 0, 5)); const z = content(m);
+  assert.ok(stepHistory(undo, redo, m)); assert.deepEqual(content(m), a); assert.ok(stepHistory(redo, undo, m)); assert.deepEqual(content(m), z); assert.ok(!stepHistory(redo, undo, m));
+  const area = { x: 0, y: 0, cols: 2, rows: 2 };
+  assert.deepEqual(cellsIn(m, area).map((v) => v.join()).sort(), cellsIn(m).filter(([x, y]) => x < 2 && y < 2 && x >= 0 && y >= 0).map((v) => v.join()).sort());
+});

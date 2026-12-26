@@ -3,7 +3,7 @@ import { TERRAINS, TERRAIN_IDS, SHAPES, SYMBOL_GROUPS, SYMBOL_IDS, mapGraph } fr
 import { AMBIENCES, ambienceOf } from '../../data/ambiences.js';
 import { esc, ico, section } from '../dom.js';
 import { currentMap, currentTool } from '../components/mapcanvas.js';
-import { toolButton, toolHint, mapStatus, portalList, noteList, mountEditor } from '../components/mapeditor.js';
+import { toolButton, toolHint, mapStatus, mapBoard, portalList, noteList, mountEditor } from '../components/mapeditor.js';
 
 export const title = 'Plans';
 
@@ -28,7 +28,7 @@ export function render(_c, ctx) {
     <div class="map-layout">
       <div class="map-tools" role="toolbar" aria-label="Outils de dessin">
         <div class="card map-trace">
-          <div class="tool-grid">${[...SHAPES.map((t) => t.id), 'erase', 'pan'].map((id) => toolButton(tool, id)).join('')}</div>
+          <div class="tool-grid">${[...SHAPES.map((t) => t.id), 'erase', 'select', 'pan'].map((id) => toolButton(tool, id)).join('')}</div>
           <p class="hint" id="map-hint">${esc(toolHint(tool))}</p>
         </div>
         ${section('Modules', `<div class="map-mods">
@@ -38,7 +38,7 @@ export function render(_c, ctx) {
       </div>
       <div class="map-main">
         ${mapStatus(cur, tool)}
-        <div class="tbl-wrap map-scroll" id="map-scroll"><canvas id="map-canvas" aria-label="Plan ${esc(cur.name)}"></canvas></div>
+        ${mapBoard(cur, ctx)}
         ${section('Réglages du plan', `<div class="map-set">
       <div class="fld"><label for="map-name">Nom du plan</label><input id="map-name" type="text" autocomplete="off" data-input="map-name" value="${esc(cur.name)}"></div>
       <div class="fld"><label for="map-scale">Échelle (mètres par case)</label><input id="map-scale" type="text" inputmode="decimal" autocomplete="off" data-input="map-scale" value="${esc(String(cur.scale).replace('.', ','))}"></div>

@@ -4,7 +4,7 @@ import { TERRAIN_IDS, SHAPES, SYMBOL_GROUPS } from '../../data/maps.js';
 import { AMBIENCES, ambienceOf } from '../../data/ambiences.js';
 import { esc, ico } from '../dom.js';
 import { currentMap, currentTool } from '../components/mapcanvas.js';
-import { toolButton, toolHint, mapStatus, portalList, noteList, mountEditor } from '../components/mapeditor.js';
+import { toolButton, toolHint, mapStatus, mapBoard, portalList, noteList, mountEditor } from '../components/mapeditor.js';
 
 export const title = 'Atelier de plans';
 
@@ -26,7 +26,7 @@ export function render(_c, ctx) {
   const tab = TABS.find((t) => t.id === ctx.ui.studioTab) || TABS[1];
   const amb = ambienceOf(m);
   const tools = tab.tools
-    ? `<div class="tool-grid">${['pan', 'erase', ...tab.tools].map((id) => toolButton(tool, id)).join('')}</div>`
+    ? `<div class="tool-grid">${['pan', 'select', 'erase', ...tab.tools].map((id) => toolButton(tool, id)).join('')}</div>`
     : `<div class="amb-grid">${AMBIENCES.map((a) => `<button type="button" class="amb${a === amb ? ' on' : ''}" data-action="map-ambience" data-id="${a.id}" aria-pressed="${a === amb}" title="${esc(a.hint)}"><canvas class="amb-ic" width="192" height="120" data-ambience="${a.id}" aria-hidden="true"></canvas><b>${esc(a.label)}</b></button>`).join('')}</div>`;
   const has = (k) => m.tokens.some((t) => t.k === k);
   return `<div class="studio" role="dialog" aria-label="Atelier de plans" tabindex="-1">
@@ -41,14 +41,14 @@ export function render(_c, ctx) {
         <p class="hint">${esc(tab.tools ? toolHint(tool) : 'L’ambiance change les textures de tout le plan, sans toucher au tracé.')}</p>
       </div>
       <div class="studio-main">${mapStatus(m, tool)}
-        <div class="map-scroll" id="map-scroll"><canvas id="map-canvas" aria-label="Plan ${esc(m.name)}"></canvas></div></div>
+        ${mapBoard(m, ctx)}</div>
     </div></div>`;
 }
 
 export function mount(root, ctx) {
   mountEditor(root, ctx);
   const box = root.querySelector('.studio');
-  // Échap ferme l'atelier ; le focus reste dans la fenêtre après chaque rendu
-  box.onkeydown = (e) => { if (e.key === 'Escape') box.querySelector('[data-action="studio-close"]').click(); };
+  // Échap termine la modification en cours, sinon ferme l'atelier ; le focus reste dans la fenêtre après chaque rendu
+  box.onkeydown = (e) => { if (e.key === 'Escape') (box.querySelector('[data-action="map-sel-done"]') || box.querySelector('[data-action="studio-close"]')).click(); };
   setTimeout(() => { if (box.isConnected && document.activeElement === document.body) box.focus({ preventScroll: true }); });
 }
