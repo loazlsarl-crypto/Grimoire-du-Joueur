@@ -92,7 +92,7 @@ pour les ajuster :
 
 Images du dossier `textures/` (WebP, environ 160 Ko en tout, gardées hors ligne) : parchemin et
 papier des cartes en clair et en sombre, cuir de la barre du haut et du menu du bas, coins dorés
-(haut-gauche et bas-droite des sections ouvertes). Pour en changer, remplacer un fichier en gardant
+(en haut des sections, à gauche et à droite). Pour en changer, remplacer un fichier en gardant
 son nom (texture sans raccord de 1254 px, affichée à 627 px ; coin carré sur fond transparent), puis
 changer `VERSION` dans `service-worker.js`. La version « un seul fichier » les intègre directement.
 Elles ne sont jamais imprimées.
