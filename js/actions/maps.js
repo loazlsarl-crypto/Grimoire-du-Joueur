@@ -136,7 +136,7 @@ export const actions = {
     if (!m) return;
     await loadSkin(m);
     snapshotCanvas(m).toBlob(async (blob) => {
-      if (!(await ctx.download(`plan-${m.name || 'donjon'}.png`, blob))) toast('Téléchargement impossible ici : utilisez la version autonome.');
+      if ((await ctx.download(`plan-${m.name || 'donjon'}.png`, blob)) === false) toast('Téléchargement impossible ici : utilisez la version autonome.');
     }, 'image/png');
   },
 

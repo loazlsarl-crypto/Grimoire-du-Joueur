@@ -64,8 +64,9 @@ export const actions = {
     if (!list.length) return;
     const text = JSON.stringify(await makeExport(ctx, list, scope), null, 2);
     const name = scope === 'all' ? `grimoire-groupe-${localDate()}.json` : `grimoire-${slug(list[0].identity.name || 'personnage')}-${localDate()}.json`;
-    if (await ctx.download(name, text)) { ctx.db.lastBackupAt = nowIso(); ctx.save(); ctx.render(); toast('Export prêt.'); }
-    else showText('Copiez ce JSON', text);
+    const saved = await ctx.download(name, text);
+    if (saved) { ctx.db.lastBackupAt = nowIso(); ctx.save(); ctx.render(); toast('Export prêt.'); }
+    else if (saved === false) showText('Copiez ce JSON', text);
   },
 
   async 'export-copy'(_b, ctx) {
@@ -124,8 +125,7 @@ export function printHtml(ctx, html) {
   document.getElementById('print-root').innerHTML = html;
   ctx.flush();
   setTimeout(() => {
-    try { window.print(); } catch { /* bloqué */ }
-    toast('Si la fenêtre d’impression ne s’ouvre pas, utilisez la version autonome de l’application.');
+    if (!ctx.printPage('Grimoire du joueur')) toast('Si la fenêtre d’impression ne s’ouvre pas, utilisez la version autonome de l’application.');
   }, 50);
 }
 

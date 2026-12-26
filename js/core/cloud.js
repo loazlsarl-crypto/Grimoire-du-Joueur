@@ -86,7 +86,8 @@ async function fresh() {
   }
 }
 
-const siteUrl = () => location.href.split('#')[0];
+// les liens reçus par e-mail s'ouvrent dans le navigateur : depuis l'application Android, ils mènent au site
+const siteUrl = () => (window.GrimoireAndroid ? 'https://loazlsarl-crypto.github.io/Grimoire-du-Joueur/' : location.href.split('#')[0]);
 
 export async function signIn(email, password) {
   keepSession(await request('/auth/v1/token?grant_type=password', { method: 'POST', body: { email, password }, auth: false }));

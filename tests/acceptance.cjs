@@ -837,6 +837,30 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     eq(await page.locator('#print-root .ppage').count(), 7);
     await page.emulateMedia({ media: 'screen' });
   });
+  await check('application Android : export, annulation et impression passent par le téléphone', async () => {
+    const cx = await browser.newContext(); const p = await cx.newPage();
+    await p.addInitScript(() => {
+      window.calls = []; window.answer = 'ok';
+      window.GrimoireAndroid = {
+        save: (name, mime, b64) => { window.calls.push({ name, mime, b64 }); setTimeout(() => window.grimoireSaved(window.answer), 20); },
+        print: (title) => window.calls.push({ print: title }),
+      };
+    });
+    await p.goto(page.url().split('#')[0] + '#sauvegardes');
+    await p.waitForSelector('[data-action="export"][data-scope="all"]');
+    await p.click('[data-action="export"][data-scope="all"]');
+    await p.waitForFunction(() => window.__grimoire.db.lastBackupAt);
+    const out = await p.evaluate(() => { const [c] = window.calls; return { ...c, text: new TextDecoder().decode(Uint8Array.from(atob(c.b64), (x) => x.charCodeAt(0))) }; });
+    ok(/^grimoire-groupe-.*\.json$/.test(out.name), out.name); eq(out.mime, 'application/json'); eq(JSON.parse(out.text).characters.length, 1);
+    await p.evaluate(() => { window.answer = 'cancel'; window.__grimoire.db.lastBackupAt = null; });
+    await p.click('[data-action="export"][data-scope="all"]');
+    await p.waitForFunction(() => window.calls.length === 2); await p.waitForTimeout(150);
+    ok(!(await p.locator('.modal').count()), 'annuler n’affiche rien'); eq(await p.evaluate(() => window.__grimoire.db.lastBackupAt), null);
+    await p.evaluate(() => document.querySelector('[data-action="print"][data-what="blank-common"]').click());
+    await p.waitForFunction(() => window.calls.length === 3); ok(await p.evaluate(() => !!window.calls[2].print));
+    eq(await p.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 0);
+    await cx.close();
+  });
   await check('aucune erreur JavaScript ni boîte native', async () => { ok(!errors.length, errors.join('\n')); });
 
   await browser.close();

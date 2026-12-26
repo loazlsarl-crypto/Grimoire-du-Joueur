@@ -3,9 +3,24 @@ import { esc } from '../ui/dom.js';
 import { openDialog, toast } from '../ui/dialogs.js';
 import { ctx } from './context.js';
 
-// Retourne true si le téléchargement a pu être lancé de façon fiable.
+// Application Android (android/) : le téléphone propose où enregistrer le fichier.
+const android = () => window.GrimoireAndroid;
+const toBase64 = (blob) => new Promise((done, fail) => {
+  const r = new FileReader();
+  r.onload = () => done(String(r.result).split(',')[1] || '');
+  r.onerror = () => fail(r.error);
+  r.readAsDataURL(blob);
+});
+async function saveOnAndroid(name, blob) {
+  const base64 = await toBase64(blob);
+  const state = await new Promise((done) => { window.grimoireSaved = done; android().save(name, blob.type || 'application/octet-stream', base64); });
+  return state === 'cancel' ? null : state === 'ok';
+}
+
+// Retourne true si le téléchargement a pu être lancé de façon fiable, false s'il a échoué, null si le joueur a annulé.
 export async function download(name, data) {
   const blob = data instanceof Blob ? data : new Blob([data], { type: 'application/json' });
+  if (android()) { try { return await saveOnAndroid(name, blob); } catch (e) { console.warn(e); return false; } }
   try {
     if (window.claude?.use) {
       const d = await Promise.race([window.claude.use('downloads'), new Promise((r) => setTimeout(() => r(null), 3000))]);
@@ -32,4 +47,12 @@ export function showText(title, text) {
   });
 }
 
+// Ouvre la boîte d'impression ; retourne false si l'application ne peut pas savoir si elle s'est ouverte.
+export function printPage(title) {
+  if (android()) { android().print(title); return true; }
+  try { window.print(); } catch { /* bloqué */ }
+  return false;
+}
+
 ctx.download = download;
+ctx.printPage = printPage;

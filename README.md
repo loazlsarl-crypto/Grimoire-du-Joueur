@@ -31,6 +31,16 @@ Après la première ouverture, l’application fonctionne sans réseau (service 
 Pour un usage sur téléphone, hébergez le dossier sur n’importe quel hébergement statique HTTPS
 (GitHub Pages, Netlify, serveur personnel…).
 
+### Application Android (APK)
+
+`tools/build-apk.sh` construit `dist/grimoire-du-joueur.apk` (Android 7 ou plus récent) : tous les fichiers de
+l'application sont dans l'APK, elle marche donc sans réseau. L'enveloppe est dans `android/` (une seule classe,
+`MainActivity`) : elle sert les fichiers embarqués, ouvre le sélecteur de fichiers (portrait, import), enregistre les
+exports (`js/core/files.js`) et ouvre l'impression Android. L'accès réseau ne sert qu'à la sauvegarde en ligne.
+Les données de l'APK sont séparées de celles du navigateur : passer par la sauvegarde en ligne ou par un export/import.
+La clé de signature (`android/grimoire.keystore` et `android/keystore.pass`) n'est pas dans le dépôt : il faut la
+conserver, car une mise à jour signée avec une autre clé ne peut pas s'installer par-dessus.
+
 ## Navigation
 
 Barre du bas, un bouton par chapitre : **Personnage** (Partie, Fiche, Compétences), **Équipement**,

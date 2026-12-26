@@ -82,7 +82,8 @@ async function boot() {
     console.error(e);
     main().innerHTML = `<div class="banner err">Impossible de démarrer : ${esc(e.message)}</div>`;
   }
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  if ('serviceWorker' in navigator && !window.GrimoireAndroid && ( // l'APK contient déjà tous les fichiers
+    location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     // nouvelle version installée pendant que l'application est ouverte : on enregistre, puis on recharge
     // pour l'utiliser tout de suite (sinon elle ne servirait qu'au lancement suivant)
     const hadController = !!navigator.serviceWorker.controller;

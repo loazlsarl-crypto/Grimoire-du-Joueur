@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="app_name">Grimoire du joueur</string>
+  <color name="cuir">#331b17</color>
+  <color name="page">#f3deb6</color>
+  <color name="icone">#232a31</color>
+</resources>
