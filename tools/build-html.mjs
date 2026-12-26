@@ -9,7 +9,8 @@ const dataUri = (p) => `data:image/webp;base64,${readFileSync(new URL(p, root)).
 const js = (await build({ entryPoints: [new URL('js/app.js', root).pathname], bundle: true, format: 'iife', minify: true, write: false, target: 'es2020', charset: 'utf8' })).outputFiles[0].text
   .replace(/textures\/plans\/[\w.-]+\.webp/g, (p) => dataUri(p)); // textures des plans, citées dans js/data/ambiences.js
 // les textures (dossier textures/) sont intégrées au fichier
-const css = read('styles.css').replace(/url\((textures\/[\w.-]+\.webp)\)/g, (_, p) => `url(${dataUri(p)})`);
+const css = read('styles.css').replace(/url\((textures\/[\w.-]+\.webp)\)/g, (_, p) => `url(${dataUri(p)})`)
+  .replace(/url\((fonts\/[\w.-]+\.woff2)\)/g, (_, p) => `url(data:font/woff2;base64,${readFileSync(new URL(p, root)).toString('base64')})`); // polices
 const svg = 'data:image/svg+xml;base64,' + Buffer.from(read('icons/icon.svg')).toString('base64');
 let html = read('index.html')
   .replace(/<link rel="manifest"[^>]*>\n/, '')

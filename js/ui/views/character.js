@@ -88,9 +88,10 @@ export function render(c, ctx) {
     ${field('companion.equipment', co.equipment, { label: 'Équipement', kind: 'area' })}</div>`;
   const filled = (o) => Object.values(o).some((x) => x !== '' && x !== null);
 
-  return section('Identité', identity) + section('Santé, alignement et langues', side) + section('Caractéristiques', big + `<div class="attr-details">${details}</div>`) + section('Autres ajustements', others)
-    + section('Historique et personnalité', bg, { open: filled(c.background) })
-    + section('Familier / compagnon', companion, { open: filled(co) });
+  return section('Identité', identity) + section('Caractéristiques', big + `<div class="attr-details">${details}</div>`)
+    + section('Santé, alignement et langues', side, { tab: 'Santé et langues' }) + section('Autres ajustements', others, { tab: 'Ajustements' })
+    + section('Historique et personnalité', bg, { tab: 'Histoire', open: filled(c.background) })
+    + section('Familier / compagnon', companion, { tab: 'Compagnon', open: filled(co) });
 }
 
 export function outputs(c) {

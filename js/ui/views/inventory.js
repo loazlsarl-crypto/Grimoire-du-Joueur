@@ -58,8 +58,8 @@ export function render(c) {
     </div>`, { addLabel: 'Ajouter une pierrerie', empty: 'Aucune gemme.' });
   const dl = `<datalist id="containers">${CONTAINERS.map((x) => `<option value="${esc(x)}">`).join('')}</datalist>`;
 
-  return dl + section('Bourse et richesse', purse) + section('Charge', load) + section('Équipement transporté', items) + section('Objets magiques, potions et consommables', magic)
-    + section('Objets magiques équipés', equipped)
+  return dl + section('Équipement transporté', items, { tab: 'Équipement' }) + section('Bourse et richesse', purse, { tab: 'Bourse' }) + section('Charge', load) + section('Objets magiques, potions et consommables', magic, { tab: 'Magie et potions' })
+    + section('Objets magiques équipés', equipped, { tab: 'Objets portés' })
     + section('Rations', rations)
     + section('Gemmes', gems);
 }

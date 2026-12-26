@@ -27,6 +27,7 @@ export function render(_c, ctx) {
           ${c.archived ? '<span class="tag">archivé</span>' : ''}${active ? '<span class="tag gold">actif</span>' : ''}</span>
       </button>
       <div class="char-tools">
+        <button type="button" class="btn small primary" data-action="play-char" data-id="${esc(c.id)}">${ico('die')} Jouer</button>
         <button type="button" class="btn small" data-action="dup-char" data-id="${esc(c.id)}">${ico('copy')} Dupliquer</button>
         <button type="button" class="btn small" data-action="arch-char" data-id="${esc(c.id)}">${ico('archive')} ${c.archived ? 'Désarchiver' : 'Archiver'}</button>
         <button type="button" class="btn small danger" data-action="del-char" data-id="${esc(c.id)}">${ico('trash')} Supprimer</button>

@@ -43,7 +43,7 @@ function cloudCard(ctx) {
 
 export function render(c, ctx) {
   const s = ctx.db.settings;
-  return `<h1>Sauvegardes, impression et paramètres</h1>
+  return `<div class="view-head"><h1>Sauvegardes</h1></div>
   ${cloudCard(ctx)}
   <section class="card">
     <h2>Exporter</h2>

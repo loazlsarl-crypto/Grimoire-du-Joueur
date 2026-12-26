@@ -51,9 +51,9 @@ export function calcField(path, manual, result, o = {}) {
   </div>`;
 }
 
-// Section repliable.
-export function section(title, body, { open = true, id = '', actions = '' } = {}) {
-  return `<details class="sec" data-key="${esc(title)}"${open ? ' open' : ''}${id ? ` id="${id}"` : ''}><summary><h2>${esc(title)}</h2>${actions ? `<span class="sec-act">${actions}</span>` : ''}</summary><div class="sec-body">${body}</div></details>`;
+// Section repliable. tab : nom court affiché sur le signet (par défaut, le début du titre).
+export function section(title, body, { open = true, id = '', actions = '', tab = '' } = {}) {
+  return `<details class="sec" data-key="${esc(title)}"${tab ? ` data-tab="${esc(tab)}"` : ''}${open ? ' open' : ''}${id ? ` id="${id}"` : ''}><summary><h2>${esc(title)}</h2>${actions ? `<span class="sec-act">${actions}</span>` : ''}</summary><div class="sec-body">${body}</div></details>`;
 }
 
 // Liste dynamique : cartes réordonnables, ajout et suppression.
@@ -79,10 +79,11 @@ const ICONS = {
   home: '<path d="M4 11l8-7 8 7v9H4z"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 15-5 16 0"/>',
   sword: '<path d="M14 4h6v6L9 21l-3-3L17 7M5 15l4 4M3 21l3-3"/>',
-  bag: '<path d="M5 8h14l-1 13H6zM9 8V6a3 3 0 016 0v2"/>',
+  swords: '<path d="M4 4l12 12M20 4L8 16M4 4v3l3 0M20 4v3l-3 0M13 18l5-5M11 18l-5-5M16 16l4 4M8 16l-4 4"/>',
+  bag: '<path d="M6 10a6 6 0 0112 0v10H6z"/><path d="M9 5a3 3 0 016 0M6 13h12M10 13v3h4v-3"/>',
   book: '<path d="M4 5c3-1 6-1 8 1 2-2 5-2 8-1v14c-3-1-6-1-8 1-2-2-5-2-8-1z"/><path d="M12 6v14"/>',
   star: '<path d="M12 3l2.7 6 6.3.6-4.8 4.2 1.4 6.2L12 16.8 6.4 20l1.4-6.2L3 9.6 9.3 9z"/>',
-  scroll: '<path d="M7 4h11v14a2 2 0 01-2 2H6a2 2 0 01-2-2v-2h11"/><path d="M7 4a2 2 0 00-2 2v10"/>',
+  scroll: '<path d="M8 4h11a2 2 0 012 2v2h-4"/><path d="M8 4a2 2 0 00-2 2v11H3v1a2 2 0 002 2h10a2 2 0 002-2V6a2 2 0 012-2"/>',
   play: '<path d="M12 3l8 4v6c0 4-3.5 7-8 8-4.5-1-8-4-8-8V7z"/>',
   map: '<path d="M4 6l5-2 6 2 5-2v14l-5 2-6-2-5 2z"/><path d="M9 4v14M15 6v14"/>',
   save: '<path d="M5 4h11l3 3v13H5z"/><path d="M8 4v5h7V4M8 20v-6h8v6"/>',

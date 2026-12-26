@@ -37,19 +37,22 @@ function talentRow(t, c) {
 }
 
 
-export function render(c) {
+export function render(c, ctx) {
+  const ui = ctx.ui;
+  const toggle = (id, key, label, cls = '') => `<label class="check${cls}" for="${id}"><input type="checkbox" id="${id}" data-ui="${key}" data-rerender="1"${ui[key] ? ' checked' : ''}><span>${label}</span></label>`;
   const comps = `<p class="hint">Cochez les compétences connues. Base calculée d’après les caractéristiques (arrondi inférieur), plus les points répartis ; correction possible. ${esc(COMPETENCE_RULE)}.</p>
     <p class="comp-budget">Points répartis : <b data-out="compSpent">0</b> %<span data-out="compBudget"></span></p>
-    <div class="tbl-wrap"><table class="tbl comps stack"><thead><tr><th>Compétence</th><th>Connue</th><th>Base %</th><th>Points répartis</th><th>Correction</th><th>Total %</th><th>Jet</th></tr></thead><tbody>
+    <div class="row-actions">${toggle('comp-only', 'compOnly', 'Connues seulement')}${toggle('comp-edit', 'compEdit', 'Répartir les points', ' phone-only')}</div>
+    <div class="tbl-wrap"><table class="tbl comps stack${ui.compOnly ? ' only' : ''}${ui.compEdit ? ' edit' : ''}"><thead><tr><th>Compétence</th><th>Connue</th><th>Base %</th><th>Points répartis</th><th>Correction</th><th>Total %</th><th>Jet</th></tr></thead><tbody>
     ${COMPETENCES.map((k) => {
       const st = c.competences[k.id];
       return `<tr class="${st.known ? '' : 'unknown'}"><th scope="row">${esc(k.name)}${k.cls ? `<span class="tag">${esc(classLabel(k.cls))}</span>` : ''}<small class="detail">${esc(competenceFormula(k))}</small></th>
-        <td>${field(`competences.${k.id}.known`, st.known, { kind: 'check', label: 'Connue' })}</td>
-        <td><output data-out="cb:${k.id}">—</output></td>
-        <td>${field(`competences.${k.id}.bonus`, st.bonus, { kind: 'num', min: 0, aria: `${k.name} : points répartis` })}</td>
-        <td>${field(`competences.${k.id}.manual`, st.manual, { kind: 'num', min: 0, aria: `${k.name} : correction manuelle`, placeholder: 'auto' })}</td>
+        <td class="c-known">${field(`competences.${k.id}.known`, st.known, { kind: 'check', label: 'Connue' })}</td>
+        <td class="c-pts c-base"><output data-out="cb:${k.id}">—</output></td>
+        <td class="c-pts c-bonus">${field(`competences.${k.id}.bonus`, st.bonus, { kind: 'num', min: 0, aria: `${k.name} : points répartis` })}</td>
+        <td class="c-pts c-man">${field(`competences.${k.id}.manual`, st.manual, { kind: 'num', min: 0, aria: `${k.name} : correction manuelle`, placeholder: 'auto' })}</td>
         <td class="tot"><output data-out="ct:${k.id}">—</output><small class="detail" data-out="ct:${k.id}:d"></small></td>
-        <td><button type="button" class="btn small" data-action="roll-comp" data-id="${k.id}" aria-label="Jet D100 : ${esc(k.name)}"${st.known ? '' : ' disabled'}>D100</button></td></tr>`;
+        <td class="c-roll"><button type="button" class="btn small" data-action="roll-comp" data-id="${k.id}" aria-label="Jet D100 : ${esc(k.name)}"${st.known ? '' : ' disabled'}>D100</button></td></tr>`;
     }).join('')}</tbody></table></div>`;
 
   const n = talentCount(c);
@@ -58,7 +61,8 @@ export function render(c) {
       ${field('talentsAllowed', c.talentsAllowed, { label: 'Nombre de talents autorisés', kind: 'num', min: 0, cls: 'narrow' })}
     </div>
     <p class="hint">${esc(TALENT_COUNT_TABLE)}. ${esc(TALENT_LEVELS)}. Les effets sont affichés pour mémoire : reportez vous-même les bonus sur la fiche, rien n’est modifié automatiquement.</p>
-    <div class="talent-groups">${TALENT_GROUPS.map((g) => `<div class="tgroup"><h3>${esc(g.label)}</h3><ul class="talents">${g.talents.map((t) => talentRow({ max: 1, ...t }, c)).join('')}</ul></div>`).join('')}</div>`;
+    ${toggle('talent-only', 'talentOnly', 'Mes talents seulement')}
+    <div class="talent-groups${ui.talentOnly ? ' only' : ''}">${TALENT_GROUPS.map((g) => `<div class="tgroup"><h3>${esc(g.label)}</h3><ul class="talents">${g.talents.map((t) => talentRow({ max: 1, ...t }, c)).join('')}</ul></div>`).join('')}</div>`;
 
   const skills = list('skills', c.skills, (s, p) => `<div class="grid g5">
       ${field(p + '.name', s.name, { label: 'Compétence', cls: 'span2' })}
@@ -81,9 +85,9 @@ export function render(c) {
 
   return section('Compétences', comps)
     + section('Talents', talents)
-    + section('Autres compétences (saisie libre)', skills, { open: c.skills.length > 0 })
+    + section('Autres compétences (saisie libre)', skills, { tab: 'Autres', open: c.skills.length > 0 })
     + section('Langues', langChips(c) + `<p class="hint">Cochez les langues connues ; ajoutez les autres à la main.</p>` + langs)
-    + section('Aptitudes, avantages et limitations', field('abilities', c.abilities, { label: 'Aptitudes raciales / de classe, traits, restrictions et conditions', kind: 'area', rows: 6 }));
+    + section('Aptitudes, avantages et limitations', field('abilities', c.abilities, { label: 'Aptitudes raciales / de classe, traits, restrictions et conditions', kind: 'area', rows: 6 }), { tab: 'Aptitudes' });
 }
 
 export function outputs(c) {

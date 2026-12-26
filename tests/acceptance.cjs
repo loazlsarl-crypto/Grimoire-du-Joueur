@@ -523,7 +523,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.waitForSelector('#map-select');
     eq(await page.inputValue('#map-amb'), 'ice');
     eq(await page.locator('.studio').count(), 0, 'Échap ferme l’atelier');
-    ok(!/Atelier/.test(await page.textContent('#side-nav')), 'l’atelier ne figure pas dans le menu');
+    ok(!/Atelier/.test(await page.textContent('#bottom-nav')), 'l’atelier ne figure pas dans le menu');
     await page.click('[data-action="map-studio"]'); await page.waitForSelector('.studio');
     await page.waitForFunction(() => document.querySelector('#save-status').dataset.state === 'ok');
     await page.reload(); await page.waitForSelector('.studio #map-canvas');
@@ -767,7 +767,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
           const o = await page.evaluate(() => {
             const w = document.documentElement.clientWidth;
             const sw = document.documentElement.scrollWidth;
-            const wide = [...document.querySelectorAll('#main *')].filter((e) => { const b = e.getBoundingClientRect(); return b.width && b.right > w + 1 && !e.closest('.tbl-wrap'); }).slice(0, 3).map((e) => e.tagName + '.' + e.className);
+            const wide = [...document.querySelectorAll('#main *')].filter((e) => { const b = e.getBoundingClientRect(); return b.width && b.right > w + 1 && !e.closest('.tbl-wrap, .marks'); }).slice(0, 3).map((e) => e.tagName + '.' + e.className);
             return { sw, w, wide };
           });
           if (o.sw > o.w || o.wide.length) bad.push(`${c.identity.cls}/${r}: ${o.sw}>${o.w} ${o.wide.join(' ')}`);
@@ -782,6 +782,39 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     const small = await page.evaluate(() => [...document.querySelectorAll('#main button, #bottom-nav a, #bottom-nav button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 40).map((b) => b.textContent.trim()));
     ok(!small.length, small.join(', '));
   });
+  await check('téléphone : chapitres, signets (une section à la fois), « Tout » et sommaire', async () => {
+    await page.setViewportSize({ width: 412, height: 860 });
+    const visible = () => page.$$eval('#main > details.sec', (a) => a.filter((d) => d.offsetParent).map((d) => `${d.dataset.key}${d.open ? '' : ' (fermée)'}`));
+    await go('fiche');
+    await page.selectOption('#char-switch', all.find((c) => c.identity.cls === 'warrior').id);
+    eq((await page.$$eval('#bottom-nav a', (a) => a.map((x) => x.textContent.trim()))).join(), 'Personnage,Équipement,Classe,Combat,Journal');
+    eq((await visible()).join(), 'Identité');
+    await page.click('.marks button:has-text("Compagnon")'); // section repliée par défaut : le signet l'ouvre
+    eq((await visible()).join(), 'Familier / compagnon');
+    await page.click('.marks button:has-text("Tout")');
+    const every = await visible();
+    eq(every.length, 6); ok(every.includes('Familier / compagnon (fermée)'), 'le signet ne change pas l’état replié');
+    await page.click('.marks button:has-text("Identité")');
+    await page.click('.marks-foot button:has-text("Caractéristiques")');
+    eq((await visible()).join(), 'Caractéristiques');
+    await page.click('.pages a:has-text("Compétences")'); ok(page.url().endsWith('#competences'));
+    await page.click('#bottom-nav a:has-text("Équipement")'); await page.click('#bottom-nav a:has-text("Personnage")');
+    ok(page.url().endsWith('#competences'), 'le chapitre rouvre sa dernière page');
+    for (const r of routes) { // chaque écran s'atteint par le sommaire
+      await page.click('#toc'); await page.click(`.toc a[href="#${r}"]`); await page.waitForTimeout(60);
+      ok(page.url().endsWith('#' + r), r); ok(!(await page.locator('.modal').count()), 'sommaire refermé');
+    }
+  });
+  await check('ordinateur : raccourcis de sections en haut de page, polices locales chargées', async () => {
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await go('combat');
+    eq(await page.locator('#main > details.sec:visible').count(), 5);
+    await page.click('.marks button:has-text("Protection")');
+    const top = await page.locator('#main > details.sec[data-key="Jets de protection"]').evaluate((d) => d.getBoundingClientRect().top);
+    ok(top >= 0 && top < 500, `section amenée à l'écran (${top})`);
+    const fonts = await page.evaluate(async () => { await document.fonts.ready; return [...document.fonts].filter((f) => f.status === 'error').map((f) => f.family); });
+    ok(!fonts.length, fonts.join()); ok(await page.evaluate(() => document.fonts.check('20px Livre') && document.fonts.check('18px Main')));
+  });
   await check('impression A4 : fiche de chaque classe et formulaires vierges', async () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.emulateMedia({ media: 'print' });
@@ -795,7 +828,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
       const n = await page.locator('#print-root .ppage').count();
       ok(n >= 6, `${c.identity.cls} : ${n} pages`);
       ok(await page.locator('#print-root').isVisible(), 'zone d’impression visible en média print');
-      ok(!(await page.locator('#side-nav').isVisible()), 'menus masqués');
+      ok(!(await page.locator('#bottom-nav').isVisible()), 'menus masqués');
     }
     const pdf = await page.pdf({ format: 'A4' });
     ok(pdf.length > 10000, 'PDF généré');

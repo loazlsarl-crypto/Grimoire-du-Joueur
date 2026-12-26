@@ -5,7 +5,7 @@
 //   js/core       contexte partagé (ctx), rendu, liaison des champs, répartiteur d'événements
 //   js/actions    ce que font les boutons, par domaine : (élément, ctx)
 //   js/ui         affichage : écrans (views), fragments partagés (components), dialogues, impression
-import { migrateDatabase, newCharacter, newDatabase } from './data/model.js';
+import { migrateDatabase, newCharacter, newDatabase, classMagic } from './data/model.js';
 import { normalizeMap } from './data/maps.js';
 import { captureRedirect, startCloud } from './core/cloud.js';
 import { openStorage } from './data/storage.js';
@@ -29,20 +29,28 @@ import * as studio from './ui/views/studio.js';
 import * as saves from './ui/views/saves.js';
 
 // needsChar: false → écran utilisable sans personnage ; noHead → l'écran dessine son propre en-tête ;
-// parent → fenêtre ouverte depuis un autre écran, absente des menus.
+// parent → fenêtre ouverte depuis un autre écran, absente des menus ; short → nom court (onglets du téléphone).
 setRoutes([
-  { id: 'accueil', label: 'Accueil', icon: 'home', view: home, needsChar: false },
+  { id: 'accueil', label: 'Personnages', icon: 'home', view: home, needsChar: false },
   { id: 'fiche', label: 'Personnage', short: 'Fiche', icon: 'user', view: character },
   { id: 'combat', label: 'Combat', icon: 'sword', view: combat },
-  { id: 'sac', label: 'Inventaire', short: 'Sac', icon: 'bag', view: inventory },
+  { id: 'sac', label: 'Équipement', icon: 'bag', view: inventory },
   { id: 'competences', label: 'Compétences', icon: 'star', view: skills },
-  { id: 'classe', label: 'Classe', icon: 'book', view: classtab },
+  { id: 'classe', label: 'Classe', labelFor: (c) => (c && classMagic(c.identity.cls).length ? 'Grimoire' : 'Classe'), icon: 'book', view: classtab },
   { id: 'journal', label: 'Journal', icon: 'scroll', view: journal },
-  { id: 'partie', label: 'Mode Partie', short: 'Partie', icon: 'play', view: play, noHead: true },
+  { id: 'partie', label: 'Mode Partie', short: 'Partie', icon: 'die', view: play, noHead: true },
   { id: 'plans', label: 'Plans', icon: 'map', view: maps, needsChar: false },
   { id: 'atelier', label: 'Atelier de plans', icon: 'map', view: studio, needsChar: false, parent: 'plans' },
   { id: 'sauvegardes', label: 'Sauvegardes', icon: 'save', view: saves, needsChar: false },
-], ['partie', 'fiche', 'combat', 'sac']);
+], [
+  // chapitres du grimoire, dans l'ordre des menus ; icon → bouton de la barre du bas ; labelFor → nom selon la classe
+  { id: 'perso', label: 'Personnage', icon: 'user', pages: ['partie', 'fiche', 'competences'] },
+  { id: 'equipement', label: 'Équipement', icon: 'bag', pages: ['sac'] },
+  { id: 'grimoire', label: 'Grimoire', icon: 'book', pages: ['classe'] },
+  { id: 'combat', label: 'Combat', icon: 'swords', pages: ['combat'] },
+  { id: 'journal', label: 'Journal', icon: 'scroll', pages: ['journal', 'plans'] },
+  { id: 'reglages', label: 'Personnages et sauvegardes', pages: ['accueil', 'sauvegardes'] },
+]);
 
 for (const mod of Object.values(ACTION_MODULES)) register(mod);
 start();

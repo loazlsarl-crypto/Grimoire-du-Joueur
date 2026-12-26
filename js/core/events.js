@@ -65,6 +65,7 @@ export function start() {
   // mémorise l'ouverture des sections repliables, par écran
   main().addEventListener('toggle', (e) => {
     const d = e.target;
+    if (d.dataset.auto) { delete d.dataset.auto; return; } // ouverte par un signet, pas par le joueur
     if (d.matches?.('details.sec')) ctx.ui.secState[ctx.route + '|' + d.dataset.key] = d.open;
   }, true);
 

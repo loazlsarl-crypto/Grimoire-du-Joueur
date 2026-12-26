@@ -94,11 +94,11 @@ export function render(c, ctx) {
     ${effects}
     ${field(P + 'wounds', cb.wounds, { label: 'Effets temporaires, blessures et notes', kind: 'area' })}`;
 
-  return section('État du personnage', health)
-    + section('Classe d’armure', acTable)
-    + section('Jets de protection', saves)
-    + section('Armes et attaques', `<div class="row-actions"><button type="button" class="btn" data-action="pick-weapon">${ico('plus')} Choisir dans le tableau des armes</button></div>` + weapons)
-    + section('Suivi en combat', state);
+  return section('État du personnage', health, { tab: 'État' })
+    + section('Armes et attaques', `<div class="row-actions"><button type="button" class="btn" data-action="pick-weapon">${ico('plus')} Choisir dans le tableau des armes</button></div>` + weapons, { tab: 'Armes' })
+    + section('Classe d’armure', acTable, { tab: 'Armure' })
+    + section('Jets de protection', saves, { tab: 'Protection' })
+    + section('Suivi en combat', state, { tab: 'Suivi' });
 }
 
 export function outputs(c) {

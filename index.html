@@ -6,7 +6,7 @@
 <title>Grimoire du joueur</title>
 <meta name="claude:search" content="Application de fiches de personnage pour un jeu de rôle fantasy de deuxième édition, en français : guerrier, voleur, mage et clerc. On y gère identité, caractéristiques, combat, inventaire, compétences, sorts et journal, avec un mode Partie pour les PV, les dés et les sorts. Interface anthracite et parchemin à accents dorés, utilisable sur téléphone et ordinateur, imprimable en A4.">
 <meta name="description" content="Fiches de personnage personnelles pour vos parties : gestion, mode partie, dés, sorts, sauvegarde locale.">
-<meta name="theme-color" content="#232a31">
+<meta name="theme-color" content="#2e1d11">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
@@ -15,16 +15,16 @@
 <body>
 <a class="skip" href="#main">Aller au contenu</a>
 <header class="top">
-  <a class="brand" href="#accueil"><img src="icons/icon.svg" alt="" width="28" height="28"><span>Grimoire du joueur</span></a>
-  <label for="char-switch" class="sr-only">Personnage actif</label>
-  <select id="char-switch" data-change="switch-char"></select>
+  <div class="top-id"><label for="char-switch" class="sr-only">Personnage actif</label>
+    <select id="char-switch" data-change="switch-char"></select>
+    <span id="who"></span></div>
   <span id="save-status" role="status" aria-live="polite" data-state="pending">Chargement…</span>
+  <button type="button" id="toc" data-action="more" aria-haspopup="dialog" aria-label="Sommaire et réglages" title="Sommaire et réglages"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M10.3 3h3.4l.5 2.6 1.8.8 2.2-1.5 2.4 2.4-1.5 2.2.8 1.8 2.6.5v3.4l-2.6.5-.8 1.8 1.5 2.2-2.4 2.4-2.2-1.5-1.8.8-.5 2.6h-3.4l-.5-2.6-1.8-.8-2.2 1.5-2.4-2.4 1.5-2.2-.8-1.8L1.5 15.200V11.800l2.600-.5.800-1.800-1.500-2.200 2.400-2.400 2.200 1.500 1.800-.8z" transform="translate(1.100 -.9) scale(.93)"/><circle cx="12" cy="12" r="3.400"/></svg></button>
 </header>
 <div class="layout">
-  <nav id="side-nav" aria-label="Navigation principale"></nav>
   <main id="main" tabindex="-1"><p class="loading">Chargement du grimoire…</p></main>
 </div>
-<nav id="bottom-nav" aria-label="Navigation rapide"></nav>
+<nav id="bottom-nav" aria-label="Chapitres"></nav>
 <div id="dialog-root"></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <div id="print-root" aria-hidden="true"></div>

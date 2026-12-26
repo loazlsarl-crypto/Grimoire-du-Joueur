@@ -12,7 +12,12 @@ function show(ctx, r) {
     ctx.addHistory(c, 'roll', `Jet ${r.label}${r.context ? ' (' + r.context + ')' : ''} : ${r.rolls.join(', ')}${r.mod ? (r.mod > 0 ? ' +' : ' ') + r.mod : ''} = ${r.total}`);
     ctx.touch(c);
   }
-  if (document.getElementById('roll-result')) ctx.render();
+  if (document.getElementById('roll-result')) {
+    ctx.render();
+    // carte des dés hors de l'écran (téléphone) : le résultat est aussi donné en bas
+    const b = document.getElementById('roll-result').getBoundingClientRect();
+    if (b.bottom > innerHeight - 64 || b.top < 56) toast(`${r.context || r.label} : ${r.total}`, { ms: 6000 });
+  }
   else openDialog({ title: 'Résultat du jet', body: rollHtml(r), buttons: [{ label: 'Fermer', value: null, cls: 'primary' }] });
 }
 

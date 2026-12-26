@@ -11,7 +11,8 @@ export const ctx = {
   storage: null,       // persistance (IndexedDB, localStorage ou mémoire)
   route: 'accueil',    // écran affiché
   routes: [],          // écrans déclarés (voir app.js)
-  ui: { secState: {} }, // état d'interface non enregistré (filtres, outil de dessin, dernier jet…)
+  chapters: [],        // chapitres : regroupement des écrans dans les menus (voir app.js)
+  ui: { secState: {}, mark: {}, lastPage: {} }, // état d'interface non enregistré (filtres, outil de dessin, dernier jet…)
   cloud: null,         // sauvegarde en ligne (voir cloud.js)
   onSaved: null,       // appelé après chaque enregistrement local réussi
 
@@ -71,6 +72,7 @@ export const ctx = {
   renderNav: null,   // shell.js : redessine la navigation
   refresh: null,     // shell.js : recalcule les valeurs affichées ([data-out])
   go: null,          // shell.js : change d'écran
+  mark: null,        // shell.js : ouvre une section par son signet
   portraits: null,   // portraits.js
   portraitUrl: null, // portraits.js
   download: null,    // files.js

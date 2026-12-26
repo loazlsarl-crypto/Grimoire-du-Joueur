@@ -43,11 +43,11 @@ export function render(c, ctx) {
       ${field(p + '.text', n.text, { label: 'Indices, événements, décisions du groupe', kind: 'area', cls: 'span3' })}
     </div>`, { addLabel: 'Ajouter une note datée', empty: 'Aucune note.' });
 
-  return section('Quêtes et objectifs', quests)
-    + section('Rencontres et contacts', contacts)
-    + section('Expérience et progression', xp)
-    + section('Journal libre', notes)
-    + section('Historique des actions rapides', historyList(c, 100));
+  return section('Quêtes et objectifs', quests, { tab: 'Quêtes' })
+    + section('Rencontres et contacts', contacts, { tab: 'Contacts' })
+    + section('Expérience et progression', xp, { tab: 'Expérience' })
+    + section('Journal libre', notes, { tab: 'Notes' })
+    + section('Historique des actions rapides', historyList(c, 100), { tab: 'Historique' });
 }
 
 export function outputs(c) {

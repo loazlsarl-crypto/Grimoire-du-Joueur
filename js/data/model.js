@@ -32,7 +32,7 @@ export const ofClass = (id) => { const l = classLabel(id).toLowerCase(); return 
 // Libellés d'un module de magie selon la classe : prières (clerc, paladin) ou sorts (mage, druide…).
 export function magicWords(cls, key) {
   if (key === 'mage') return { tables: 'Tableaux de sorts', add: 'Ajouter au grimoire', addRow: 'Ajouter un sort au grimoire', name: 'Nom du sort', school: 'École',
-    book: 'Grimoire – sorts connus', prep: 'Sorts mémorisés / préparés', play: 'Sorts préparés', rest: 'Dernier repos', page: 'Mage' };
+    book: 'Grimoire – sorts connus', prep: 'Sorts mémorisés / préparés', play: 'Sorts mémorisés', rest: 'Dernier repos', page: 'Mage' };
   if (cls === 'druid' || cls === 'ranger') return { tables: 'Tableaux de sorts', add: 'Ajouter aux sorts', addRow: 'Ajouter un sort', name: 'Nom du sort', school: 'Sphère',
     book: 'Sorts de druide connus', prep: 'Sorts de druide préparés', play: 'Sorts de druide préparés', rest: 'Dernière méditation', page: 'Druide' };
   return { tables: 'Tableaux de prières', add: 'Ajouter aux prières', addRow: 'Ajouter une prière', name: 'Nom de la prière', school: 'Sphère',

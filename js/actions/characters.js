@@ -22,6 +22,7 @@ export const actions = {
   },
 
   'open-char'(b, ctx) { ctx.db.activeCharacterId = b.dataset.id; ctx.save(); ctx.go('fiche'); },
+  'play-char'(b, ctx) { ctx.db.activeCharacterId = b.dataset.id; ctx.save(); ctx.go('partie'); },
 
   async 'dup-char'(b, ctx) {
     const src = ctx.db.characters.find((x) => x.id === b.dataset.id);
