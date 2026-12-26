@@ -311,6 +311,7 @@ body:has(.studio) { overflow: hidden; }
 .studio-tabs button.on { background: var(--gold-soft); border-color: var(--gold); }
 .studio-tools { flex: 1; min-height: 0; overflow: auto; }
 .studio-tools .tool-grid { margin-bottom: 10px; }
+.studio-tools .tool-ic { width: 40px; height: 40px; }
 .studio-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 10px; }
 .studio-main .map-scroll { flex: 1; min-height: 0; height: auto; margin: 0; }
 .amb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

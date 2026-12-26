@@ -292,14 +292,20 @@ export function wallCorners(edges) {
   return out;
 }
 
-export const WALL_DOORS = ['door', 'locked', 'secret', 'portcullis'];
-// Côté du mur intérieur sur lequel se place une porte posée contre ce mur (« e », « s », « w », « n »), sinon null.
+export const WALL_DOORS = ['door', 'locked', 'secret', 'portcullis', 'window'];
+// Côté du mur dans lequel se place une porte ou une fenêtre (« e », « s », « w », « n ») : d'abord un mur
+// entre deux pièces, puis l'ouverture sur un couloir, puis un mur extérieur. null : elle reste au milieu de
+// sa case (couloir, ou case qui ne touche aucun mur).
 export function doorSide(m, t) {
   if (!WALL_DOORS.includes(t.k)) return null;
   const r = roomOf(m, t.x, t.y);
   if (!r) return null;
-  for (const [side, dx, dy] of SIDES) { const o = roomOf(m, t.x + dx, t.y + dy); if (o && o !== r) return side; }
-  return null;
+  const around = SIDES.map(([side, dx, dy]) => ({ side, cell: cellAt(m, t.x + dx, t.y + dy), room: roomOf(m, t.x + dx, t.y + dy) }));
+  const inner = around.find((n) => n.room && n.room !== r);
+  if (inner) return inner.side;
+  const [e, s, w, n] = around.map((x) => !x.cell);
+  if ((e && w) || (n && s)) return null; // passage d'une case de large
+  return (around.find((x) => x.cell && !x.room) || around.find((x) => !x.cell))?.side || null;
 }
 
 // Dimension d'une forme en cours de tracé : en cases, puis en mètres selon l'échelle du plan.

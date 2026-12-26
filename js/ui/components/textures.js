@@ -1,5 +1,5 @@
-// Textures des plans, fabriquées à la volée (aucune image à télécharger) : un carreau répétable par
-// matière, gardé en mémoire. Les ambiances et leurs matières sont décrites dans js/data/ambiences.js.
+// Textures des plans : images fournies (textures/plans) ou, à défaut, carreaux répétables fabriqués à la
+// volée, gardés en mémoire. Les ambiances et leurs matières sont décrites dans js/data/ambiences.js.
 import { ambienceOf, COMMON_MATERIALS } from '../../data/ambiences.js';
 
 const S = 256;        // taille d'un carreau, en pixels
@@ -65,19 +65,60 @@ function makeTile([kind, color, contrast], seed) {
   return cv;
 }
 
+// Images des ambiances : chargées une fois, réduites par moitiés successives pour rester nettes quand
+// le plan est vu de loin.
+const images = new Map(); // adresse → { sizes: [canvas…], ready: promesse }
+function loadImage(url) {
+  if (images.has(url)) return images.get(url).ready;
+  const entry = { sizes: null, ready: null }; images.set(url, entry);
+  const img = new Image(); img.src = url;
+  entry.ready = img.decode().then(() => {
+    const sizes = []; let src = img, w = img.naturalWidth;
+    do {
+      const cv = document.createElement('canvas'); cv.width = cv.height = w;
+      const g = cv.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, w);
+      sizes.push(cv); src = cv; w = Math.round(w / 2);
+    } while (w >= 48);
+    entry.sizes = sizes;
+  }).catch(() => { images.delete(url); }); // hors ligne : le motif fabriqué reste affiché, nouvel essai au prochain dessin
+  return entry.ready;
+}
+// Charge les images de l'ambiance d'un plan ; null si elles sont déjà là (ou s'il n'y en a pas).
+export function loadSkin(m) {
+  const urls = Object.values(ambienceOf(m).images || {}).filter((u) => !images.get(u)?.sizes);
+  return urls.length ? Promise.all(urls.map(loadImage)) : null;
+}
+
 // Matières d'un plan pour un contexte de dessin : skin(« floor ») donne un motif calé sur les cases.
+// skin.door(x, y, w, h) cadre l'image d'une porte sur ses ferrures ; null si l'ambiance n'a pas d'image.
 // Retourne null pour l'ambiance classique (dessin au trait).
 export function skinFor(g, m, cell) {
   const a = ambienceOf(m);
   if (!a.wall) return null;
   const patterns = {};
-  return (name) => {
+  const pixels = cell * (g.getTransform().a || 1); // taille réelle d'une case sur le canvas
+  const sized = (name, target) => { const all = images.get(a.images?.[name])?.sizes; return all && (all.filter((cv) => cv.width >= target).pop() || all[0]); };
+  const skin = (name) => {
     if (patterns[name]) return patterns[name];
-    const def = a[name] || COMMON_MATERIALS[name];
-    const id = (a[name] ? a.id : 'common') + ':' + name;
-    if (!cache.has(id)) cache.set(id, makeTile(def, [...id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) | 0, 7)));
-    const p = g.createPattern(cache.get(id), 'repeat');
-    p.setTransform(new DOMMatrix().scale((name === 'rock' ? 3 : 1) * CELLS * cell / S));
+    const cover = (name === 'rock' ? 3 : 1) * CELLS;
+    let tile = sized(name, cover * pixels);
+    if (!tile) {
+      const id = (a[name] ? a.id : 'common') + ':' + name;
+      if (!cache.has(id)) cache.set(id, makeTile(a[name] || COMMON_MATERIALS[name], [...id].reduce((n, ch) => (n * 31 + ch.charCodeAt(0)) | 0, 7)));
+      tile = cache.get(id);
+    }
+    const p = g.createPattern(tile, 'repeat');
+    p.setTransform(new DOMMatrix().scale(cover * cell / tile.width));
     return (patterns[name] = p);
   };
+  skin.accent = a.accent; skin.doorTint = sized('door', 1) ? a.doorTint : null;
+  // vantail : 56 % de la hauteur de l'image, avec les deux ferrures au quart et aux trois quarts
+  skin.door = (x, y, w, h) => {
+    const tile = sized('door', h * pixels / cell / 0.56);
+    if (!tile) return null;
+    const p = g.createPattern(tile, 'repeat'), k = h / 0.56 / tile.width;
+    p.setTransform(new DOMMatrix().translate(x, y).scale(k).translate(-0.069 * tile.width, -0.24 * tile.width));
+    return p;
+  };
+  return skin;
 }

@@ -563,3 +563,20 @@ test('plans : ambiance', () => {
   for (const a of AMBIENCES.slice(1)) for (const k of ['floor', 'wall', 'rock', 'door', 'water']) assert.match(a[k][1], /^#[0-9a-f]{6}$/, a.id + ' ' + k);
   for (const t of TERRAIN_IDS) assert.ok(AMBIENCES[1][t] || COMMON_MATERIALS[t], 'matière du terrain ' + t);
 });
+
+test('plans : images des ambiances présentes, et gardées hors ligne', () => {
+  const sw = readFileSync(ROOT + 'service-worker.js', 'utf8');
+  const listed = [...sw.matchAll(/'\.\/(textures\/plans\/[^']+)'/g)].map((m) => m[1]).sort();
+  const used = AMBIENCES.flatMap((a) => Object.entries(a.images || {}).map(([k, p]) => { assert.ok(a[k], a.id + ' ' + k); return p; })).sort();
+  assert.deepEqual(listed, used);
+  assert.deepEqual(readdirSync(ROOT + 'textures/plans').map((f) => 'textures/plans/' + f).sort(), used);
+});
+
+import { PROPS } from '../js/ui/components/mapprops.js';
+test('plans : portes et fenêtres dans les murs extérieurs, objets de l’ambiance', () => {
+  const m = newMap(); applyShape(m, 'room', 0, 0, 4, 3); applyShape(m, 'corridor', 5, 1, 7, 1);
+  assert.equal(doorSide(m, placeToken(m, 2, 0, 'window')), 'n', 'fenêtre dans le mur extérieur');
+  assert.equal(doorSide(m, placeToken(m, 4, 1, 'door')), 'e', 'porte à l’entrée du couloir');
+  assert.equal(doorSide(m, placeToken(m, 2, 2, 'door')), null, 'au milieu de la salle : sur sa case');
+  for (const k of PROPS) assert.ok(SYM_IDS.includes(k), k);
+});

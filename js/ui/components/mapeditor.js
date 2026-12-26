@@ -2,6 +2,7 @@
 import { TERRAINS, TERRAIN_IDS, SHAPES, SHAPE_IDS, paint, eraseAt, placeToken, tokenAt, noteNumbers, shapeCells, shapeSize, applyShape, pushUndo, dropUndo, popUndo, mapGraph, SYMBOLS, mapView, contentBounds, extentLabel } from '../../data/maps.js';
 import { nowIso } from '../../data/model.js';
 import { esc, ico } from '../dom.js';
+import { loadSkin } from './textures.js';
 import { drawMap, drawToolIcon, drawAmbience, currentMap, currentTool, cellSize, CELL_MIN, CELL_MAX } from './mapcanvas.js';
 
 export const HINTS = {
@@ -72,11 +73,14 @@ export function mountEditor(root, ctx) {
     redraw({ shape: tool, label, cells: shapeCells(m, tool, d.x0, d.y0, d.x1, d.y1) });
   };
 
-  root.querySelectorAll('canvas.tool-ic').forEach((cv) => drawToolIcon(cv, m));
+  const icons = () => root.querySelectorAll('canvas.tool-ic').forEach((cv) => drawToolIcon(cv, m));
+  icons();
   root.querySelectorAll('canvas.amb-ic').forEach(drawAmbience);
   // un doigt fait défiler (outil Déplacer) ou dessine ; deux doigts zooment le plan, jamais la page
   canvas.style.touchAction = tool === 'pan' ? 'pan-x pan-y' : 'none';
   redraw();
+  // images de l'ambiance arrivées après le premier dessin : redessiner, sauf pendant un tracé (qui redessine déjà)
+  loadSkin(m)?.then(() => { if (canvas.isConnected) { icons(); if (!drag) redraw(); } });
   // position de lecture gardée en cases (centre de la fenêtre) : stable quand le plan s'agrandit ou au zoom
   const saved = ctx.ui.mapCenter?.[m.id];
   const b = contentBounds(m);

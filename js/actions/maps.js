@@ -4,6 +4,7 @@ import { AMBIENCES, AMBIENCE_IDS, DEFAULT_AMBIENCE } from '../data/ambiences.js'
 import { nowIso, markDeleted } from '../data/model.js';
 import { openDialog, confirmDialog, toast } from '../ui/dialogs.js';
 import { buildMapPrint } from '../ui/print.js';
+import { loadSkin } from '../ui/components/textures.js';
 import { drawMap, drawAmbience, currentMap, cellSize, CELL_MIN, CELL_MAX } from '../ui/components/mapcanvas.js';
 import { printHtml } from './backup.js';
 
@@ -100,9 +101,10 @@ export const actions = {
     open(ctx, copy);
   },
 
-  'map-png'(_b, ctx) {
+  async 'map-png'(_b, ctx) {
     const m = currentMap(ctx);
     if (!m) return;
+    await loadSkin(m);
     snapshotCanvas(m).toBlob(async (blob) => {
       if (!(await ctx.download(`plan-${m.name || 'donjon'}.png`, blob))) toast('Téléchargement impossible ici : utilisez la version autonome.');
     }, 'image/png');

@@ -1,5 +1,5 @@
 // Service worker : cache local versionné des ressources statiques (fonctionnement hors réseau).
-const VERSION = 'grimoire-v1.18.0';
+const VERSION = 'grimoire-v1.19.0';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/actions/backup.js',
@@ -37,6 +37,7 @@ const ASSETS = [
   './js/ui/components/languages.js',
   './js/ui/components/mapcanvas.js',
   './js/ui/components/mapeditor.js',
+  './js/ui/components/mapprops.js',
   './js/ui/components/textures.js',
   './js/ui/components/picker.js',
   './js/ui/components/roll.js',
@@ -57,6 +58,7 @@ const ASSETS = [
   './js/ui/views/skills.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './textures/page-light.webp', './textures/card-light.webp', './textures/page-dark.webp', './textures/card-dark.webp', './textures/leather.webp',
+  './textures/plans/dungeon-floor.webp', './textures/plans/dungeon-wall.webp', './textures/plans/dungeon-rock.webp', './textures/plans/dungeon-door.webp', './textures/plans/dungeon-water.webp',
   './textures/corner-tl-light.webp', './textures/corner-br-light.webp', './textures/corner-tl-dark.webp', './textures/corner-br-dark.webp',
 ];
 

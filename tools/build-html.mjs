@@ -5,9 +5,11 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 
 const root = new URL('../', import.meta.url);
 const read = (p) => readFileSync(new URL(p, root), 'utf8');
-const js = (await build({ entryPoints: [new URL('js/app.js', root).pathname], bundle: true, format: 'iife', minify: true, write: false, target: 'es2020', charset: 'utf8' })).outputFiles[0].text;
+const dataUri = (p) => `data:image/webp;base64,${readFileSync(new URL(p, root)).toString('base64')}`;
+const js = (await build({ entryPoints: [new URL('js/app.js', root).pathname], bundle: true, format: 'iife', minify: true, write: false, target: 'es2020', charset: 'utf8' })).outputFiles[0].text
+  .replace(/textures\/plans\/[\w.-]+\.webp/g, (p) => dataUri(p)); // textures des plans, citées dans js/data/ambiences.js
 // les textures (dossier textures/) sont intégrées au fichier
-const css = read('styles.css').replace(/url\((textures\/[\w.-]+\.webp)\)/g, (_, p) => `url(data:image/webp;base64,${readFileSync(new URL(p, root)).toString('base64')})`);
+const css = read('styles.css').replace(/url\((textures\/[\w.-]+\.webp)\)/g, (_, p) => `url(${dataUri(p)})`);
 const svg = 'data:image/svg+xml;base64,' + Buffer.from(read('icons/icon.svg')).toString('base64');
 let html = read('index.html')
   .replace(/<link rel="manifest"[^>]*>\n/, '')

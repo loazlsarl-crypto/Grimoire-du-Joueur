@@ -1,6 +1,7 @@
 // Dessin d'un plan de donjon sur un canvas (écran Plans, export PNG, impression).
 import { cellAt, noteNumbers, portalLetters, mapView, wallEdges, wallCorners, doorSide, TERRAINS } from '../../data/maps.js';
-import { skinFor } from './textures.js';
+import { skinFor, loadSkin } from './textures.js';
+import { PROPS, drawProp } from './mapprops.js';
 
 const INK = '#1d2329', ROCK = '#39424b', FLOOR = '#f6f0e2', GRID = '#cfc5b0', GOLD = '#b8862e', RED = '#a3382e', WOOD = '#a9793f';
 const COLOR = Object.fromEntries(TERRAINS.map((t) => [t.id, t.color]));
@@ -12,6 +13,8 @@ function text(g, str, cx, cy, size, color = INK, font = 'system-ui, sans-serif')
 }
 
 function drawSymbol(g, k, cx, cy, s, num, m, x, y, wallAcross = null, skin = null) {
+  const across = IN_WALL.includes(k) && (wallAcross ?? (m ? !cellAt(m, x - 1, y) && !cellAt(m, x + 1, y) && !(!cellAt(m, x, y - 1) && !cellAt(m, x, y + 1)) : false));
+  if (skin && PROPS.includes(k)) { drawProp(g, k, cx, cy, s, skin, across); return; } // dans les matières de l'ambiance
   g.save();
   g.lineWidth = Math.max(1.5, s / 12); g.strokeStyle = INK; g.fillStyle = INK; g.lineCap = 'round'; g.lineJoin = 'round';
   const r = s * 0.32;
@@ -20,14 +23,8 @@ function drawSymbol(g, k, cx, cy, s, num, m, x, y, wallAcross = null, skin = nul
   const line = (...p) => { g.beginPath(); for (let i = 0; i < p.length; i += 4) { g.moveTo(cx + p[i] * s, cy + p[i + 1] * s); g.lineTo(cx + p[i + 2] * s, cy + p[i + 3] * s); } g.stroke(); };
   if (IN_WALL.includes(k)) {
     // dans un mur horizontal (passage nord-sud) si la roche est à gauche et à droite
-    const across = wallAcross ?? (m ? !cellAt(m, x - 1, y) && !cellAt(m, x + 1, y) && !(!cellAt(m, x, y - 1) && !cellAt(m, x, y + 1)) : false);
     if (across) { g.translate(cx, cy); g.rotate(Math.PI / 2); g.translate(-cx, -cy); }
-    if (skin && k !== 'window') { // porte dans la matière de l'ambiance, encadrée dans le mur
-      box(s * 0.34, s * 0.86, k === 'portcullis' ? '#17181b' : skin(k === 'secret' ? 'wall' : 'door'));
-      if (k === 'portcullis') { g.strokeStyle = '#b9b4a8'; line(0, -0.42, 0, 0.42); for (const d of [-0.3, -0.1, 0.1, 0.3]) line(-0.14, d, 0.14, d); }
-      else if (k === 'secret') { if (across) { g.translate(cx, cy); g.rotate(-Math.PI / 2); g.translate(-cx, -cy); } text(g, 'S', cx, cy, s * 0.46, '#fff', 'Georgia, serif'); }
-      else { g.strokeStyle = 'rgba(20,18,16,.75)'; g.lineWidth = Math.max(1, s / 18); line(-0.17, -0.27, 0.17, -0.27, -0.17, 0.27, 0.17, 0.27); circle(s * (k === 'locked' ? 0.12 : 0.05), k === 'locked' ? GOLD : '#e0d9c8'); }
-    } else if (k === 'door') box(s * 0.3, s * 0.7, '#fff');
+    if (k === 'door') box(s * 0.3, s * 0.7, '#fff');
     else if (k === 'locked') { box(s * 0.3, s * 0.7, '#fff'); circle(s * 0.07, INK, false); }
     else if (k === 'secret') { box(s * 0.3, s * 0.7, FLOOR); if (across) { g.translate(cx, cy); g.rotate(-Math.PI / 2); g.translate(-cx, -cy); } text(g, 'S', cx, cy, s * 0.5, INK, 'Georgia, serif'); }
     else if (k === 'portcullis') { line(0, -0.4, 0, 0.4); for (const d of [-0.3, -0.1, 0.1, 0.3]) { g.beginPath(); g.arc(cx, cy + d * s, s * 0.06, 0, 7); g.fill(); } }
@@ -122,7 +119,7 @@ export function drawToolIcon(cv, m = null) {
   } else if (k === 'pan') {
     g.lineWidth = 4; g.beginPath(); g.moveTo(S / 2, 8); g.lineTo(S / 2, S - 8); g.moveTo(8, S / 2); g.lineTo(S - 8, S / 2); g.stroke();
     for (const [a, b, c, d] of [[S / 2, 8, -7, 8], [S / 2, 8, 7, 8], [S / 2, S - 8, -7, -8], [S / 2, S - 8, 7, -8]]) { g.beginPath(); g.moveTo(a, b); g.lineTo(a + c, b + d); g.stroke(); }
-  } else { g.fillStyle = FLOOR; g.fillRect(4, 4, S - 8, S - 8); drawSymbol(g, k, S / 2, S / 2, S - 8, 1, null, 0, 0, null, skin); }
+  } else { g.fillStyle = skin ? skin('floor') : FLOOR; g.fillRect(4, 4, S - 8, S - 8); drawSymbol(g, k, S / 2, S / 2, S - 8, 1, null, 0, 0, null, skin); }
 }
 
 // Forme en cours de tracé : cases surlignées et étiquette de dimension, toujours lisible dans le plan.
@@ -200,6 +197,7 @@ export function drawAmbience(cv) {
   const m = { ambience: cv.dataset.ambience, cells, links: [], rooms: Object.fromEntries(Object.keys(cells).map((k) => [k, +k.split(',')[0] < 3 ? 'a' : 'b'])), tokens: [{ id: 'd', k: 'door', x: 2, y: 2, label: '' }] };
   drawMap(cv, m, 24, { view: { x: -0.5, y: -0.5, cols: 8, rows: 5 }, scale: Math.min(width / 192, height / 120) });
   cv.style.width = cv.style.height = '';
+  loadSkin(m)?.then(() => { if (cv.isConnected) drawAmbience(cv); });
 }
 
 // État de l'éditeur, lu dans ctx.ui (partagé entre l'écran et les actions des plans).
