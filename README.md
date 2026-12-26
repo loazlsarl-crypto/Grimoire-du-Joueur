@@ -78,10 +78,12 @@ pour les ajuster :
 
 ## Textures d’interface
 
-Parchemin, papier des cartes, cuir de la barre du haut et coins dorés : textures originales générées
-par le code (bruit SVG, aucune image à télécharger), en version claire et sombre. Pour les régler,
-modifier `tools/textures.mjs` puis lancer `node tools/textures.mjs` (réécrit le bloc « textures »
-de `styles.css`). Elles ne sont jamais imprimées.
+Images du dossier `textures/` (WebP, environ 160 Ko en tout, gardées hors ligne) : parchemin et
+papier des cartes en clair et en sombre, cuir de la barre du haut et du menu du bas, coins dorés
+(haut-gauche et bas-droite des sections ouvertes). Pour en changer, remplacer un fichier en gardant
+son nom (texture sans raccord de 1254 px, affichée à 627 px ; coin carré sur fond transparent), puis
+changer `VERSION` dans `service-worker.js`. La version « un seul fichier » les intègre directement.
+Elles ne sont jamais imprimées.
 
 ## Impression
 

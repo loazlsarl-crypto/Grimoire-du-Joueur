@@ -1,5 +1,5 @@
 // Service worker : cache local versionné des ressources statiques (fonctionnement hors réseau).
-const VERSION = 'grimoire-v1.16.0';
+const VERSION = 'grimoire-v1.17.0';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/actions/backup.js',
@@ -52,6 +52,8 @@ const ASSETS = [
   './js/ui/views/saves.js',
   './js/ui/views/skills.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
+  './textures/page-light.webp', './textures/card-light.webp', './textures/page-dark.webp', './textures/card-dark.webp', './textures/leather.webp',
+  './textures/corner-tl-light.webp', './textures/corner-br-light.webp', './textures/corner-tl-dark.webp', './textures/corner-br-dark.webp',
 ];
 
 self.addEventListener('install', (e) => {
