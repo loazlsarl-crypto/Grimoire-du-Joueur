@@ -121,14 +121,15 @@ function drawTerrain(g, v, px, py, c) {
 
 export function drawToolIcon(cv, m = null) {
   const g = cv.getContext('2d'); const skin = skinFor(g, m, cv.width - 20); const k = cv.dataset.icon; const S = cv.width;
+  const line = getComputedStyle(cv).color; // encre du thème : claire la nuit, foncée le jour
   g.clearRect(0, 0, S, S);
-  g.strokeStyle = INK; g.lineWidth = 3; g.lineCap = 'round';
+  g.strokeStyle = line; g.lineWidth = 3; g.lineCap = 'round';
   const frame = (x, y, w, h) => { g.fillStyle = FLOOR; g.fillRect(x, y, w, h); g.strokeRect(x, y, w, h); };
   if (k in COLOR) { if (skin) { g.fillStyle = skin(k); g.fillRect(10, 10, S - 20, S - 20); } else drawTerrain(g, k, 10, 10, S - 20); g.strokeRect(10, 10, S - 20, S - 20); }
   else if (k === 'room') frame(6, 14, S - 12, S - 28);
   else if (k === 'round') { g.fillStyle = FLOOR; g.beginPath(); g.ellipse(S / 2, S / 2, S / 2 - 6, S / 2 - 12, 0, 0, 7); g.fill(); g.stroke(); }
   else if (k === 'link') { drawLink(g, 12, S - 14, S - 12, 14, 9); }
-  else if (k === 'corridor') { g.strokeStyle = INK; g.lineWidth = 16; g.lineCap = 'butt'; g.lineJoin = 'miter'; g.beginPath(); g.moveTo(4, 16); g.lineTo(S - 16, 16); g.lineTo(S - 16, S - 4); g.stroke(); g.strokeStyle = FLOOR; g.lineWidth = 10; g.stroke(); }
+  else if (k === 'corridor') { g.strokeStyle = line; g.lineWidth = 16; g.lineCap = 'butt'; g.lineJoin = 'miter'; g.beginPath(); g.moveTo(4, 16); g.lineTo(S - 16, 16); g.lineTo(S - 16, S - 4); g.stroke(); g.strokeStyle = FLOOR; g.lineWidth = 10; g.stroke(); }
   else if (k === 'select') { // cadre de sélection et poignées
     g.setLineDash([6, 5]); g.strokeRect(10, 10, S - 20, S - 20); g.setLineDash([]);
     for (const [x, y] of [[10, 10], [S - 10, 10], [10, S - 10], [S - 10, S - 10]]) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fillStyle = GOLD; g.fill(); g.stroke(); }

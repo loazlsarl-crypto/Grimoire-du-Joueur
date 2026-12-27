@@ -377,6 +377,15 @@ body:has(.studio) { overflow: hidden; }
 .studio-tools .tool-grid { margin-bottom: 10px; }
 .studio-tools .tool-ic { width: 40px; height: 40px; }
 .studio-main { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 10px; }
+/* barre du plan : une seule ligne de petites icônes, pour laisser la place au dessin */
+.ic-only { display: none; }
+.studio .btn .lbl { color: inherit; font: inherit; }
+.studio-main .map-status { flex-wrap: nowrap; gap: 2px; margin-bottom: 6px; }
+.studio-main .map-status .lbl { display: none; } .studio-main .map-status .ic-only { display: contents; }
+.studio-main .map-status .btn { flex: none; width: 40px; min-width: 0; height: 40px; min-height: 0; padding: 0; justify-content: center; border-color: transparent; background: none; box-shadow: none; }
+.studio-main .map-status .btn .ic { width: 20px; height: 20px; margin: 0; }
+.studio-main .map-status .btn[data-tool=pan] { border-color: var(--gold); background: var(--gold-soft); } /* on dessine : toucher pour arrêter */
+.studio-main .map-status .map-dim { flex: 1 1 0; margin: 0 6px; font-size: 13.5px; line-height: 1.25; }
 .studio-main .map-board { flex: 1; min-height: 0; }
 .studio-main .map-scroll { height: 100%; margin: 0; }
 .amb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
@@ -547,16 +556,13 @@ body:has(.studio) { overflow: hidden; }
   .studio-tools .tool { flex: 0 0 68px; font-size: 11px; }
   .studio-tools .amb { flex: 0 0 116px; }
   .studio-main { flex: 1; padding: 6px 8px; }
-  .studio-main .map-status { gap: 5px; margin-bottom: 6px; }
-  .studio-main .map-status .lbl { display: none; }
   .map-sel { padding: 6px; gap: 5px; }
   .map-sel b { flex: 1 0 100%; margin: 0; text-align: center; font-size: 13px; }
   .map-sel { width: calc(100% - 16px); flex-wrap: wrap; bottom: 8px; }
   .map-sel .btn { flex: 1 1 0; min-width: 0; padding: 6px 2px; gap: 3px; font-size: 12px; justify-content: center; }
   .map-sel .btn .ic { width: 16px; height: 16px; }
-  .studio-main #map-tool-now, .studio-main .map-dim { order: 1; }
-  .studio-main .map-status .map-dim { flex: 1 1 0; height: 34px; font-size: 12.5px; }
-  .studio-main .map-status [data-tool="pan"] { display: none; } /* « Déplacer » est toujours le premier outil */
+  .studio-main #map-tool-now { display: none; } /* l’outil choisi est déjà entouré en bas */
+  .studio-main .map-status .map-dim { margin: 0 4px; font-size: 12px; }
   .amb-pick .amb-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   .amb-pick .amb b { font-size: 11.5px; line-height: 1.2; }
   .tbox { width: 40px; height: 40px; }
@@ -611,6 +617,25 @@ body:has(.studio) { overflow: hidden; }
 
 /* --- impression A4 noir et blanc --- */
 @page { size: A4; margin: 12mm; }
+/* téléphone couché : la barre du plan monte dans l’en-tête, le plan prend toute la hauteur */
+@media (max-height: 500px) and (orientation: landscape) {
+  .studio-top { height: 48px; padding: 2px 8px; gap: 6px; }
+  .studio-top .btn { width: 42px; height: 40px; min-height: 0; padding: 0; justify-content: center; } .studio-top .lbl, .studio-amb { display: none; }
+  .studio-top input[type=text] { flex: 0 1 170px; height: 38px; min-height: 0; padding: 2px 8px; font-size: 20px; }
+  .studio-body { display: grid; grid-template-columns: 236px minmax(0, 1fr); }
+  .studio-panel { border-top: 0; border-right: 1px solid var(--line); padding: 6px; gap: 5px; }
+  .studio-tabs { display: grid; } .studio-tabs button { min-height: 34px; padding: 2px; font-size: 12px; }
+  .studio-tools { flex: 1; max-height: none; }
+  .studio-tools .tool-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .studio-tools .amb-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .studio-tools .tool { min-height: 48px; padding: 3px 1px; border-width: 1px; font-size: 9.5px; overflow: hidden; }
+  .studio-tools .tool-ic { width: 24px; height: 24px; }
+  .studio-panel > .hint { font-size: 11px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .studio-main { padding: 0; } .studio-main .map-scroll { border: 0; border-radius: 0; }
+  .studio-main .map-status { position: absolute; top: 4px; left: 236px; right: 6px; margin: 0; color: #f6ead0; }
+  .studio-main .map-status .btn { color: #f6ead0; } .studio-main .map-status .btn[data-tool=pan] { color: var(--ink); background: var(--paper2); }
+  .studio-main #map-tool-now { display: none; }
+}
 @media print {
   :root { color-scheme: light; --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif; --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
   body { background: #fff; color: #000; font: 10pt/1.3 var(--sans); }

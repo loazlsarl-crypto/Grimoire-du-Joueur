@@ -9,6 +9,8 @@ import android.os.Bundle;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
 import android.util.Base64;
+import android.view.View;
+import android.view.WindowManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -42,7 +44,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        fullScreen();
         web = new WebView(this);
+        web.setBackgroundColor(0xff331b17); // cuir, pas d'éclair blanc au démarrage
         setContentView(web);
 
         WebSettings s = web.getSettings();
@@ -58,6 +62,36 @@ public class MainActivity extends Activity {
 
         String page = state == null ? null : state.getString("page");
         web.loadUrl(page == null ? HOME : page);
+    }
+
+    /**
+     * Plein écran : barre d'état et barre de navigation masquées (un glissement depuis le bord les montre un instant).
+     * La mise en page reste celle d'Android : elle évite l'appareil photo et laisse la place au clavier.
+     */
+    private void fullScreen() {
+        WindowManager.LayoutParams lp = getWindow().getAttributes();
+        try { // Android 9 et plus : occuper aussi la bande de l'appareil photo (LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES)
+            WindowManager.LayoutParams.class.getField("layoutInDisplayCutoutMode").setInt(lp, 1);
+            getWindow().setAttributes(lp);
+        } catch (Exception e) { /* versions plus anciennes : pas d'encoche */ }
+        hideBars();
+        getWindow().getDecorView().setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
+            @Override
+            public void onSystemUiVisibilityChange(int visible) {
+                if ((visible & View.SYSTEM_UI_FLAG_FULLSCREEN) == 0) hideBars();
+            }
+        });
+    }
+
+    private void hideBars() {
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focus) {
+        super.onWindowFocusChanged(focus);
+        if (focus) hideBars(); // retour du clavier, d'un sélecteur de fichiers ou d'une autre application
     }
 
     @Override

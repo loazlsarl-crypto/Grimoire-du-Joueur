@@ -469,7 +469,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
       const tap = async (a) => { await touch('touchStart', await at(...a)); await touch('touchEnd'); await mp.waitForTimeout(60); };
       const box = () => mp.evaluate(() => { const k = Object.keys(window.__grimoire.db.maps[0].cells).map((s) => s.split(',').map(Number)); const f = (g, i) => Math[g](...k.map((p) => p[i])); return [f('min', 0), f('min', 1), f('max', 0), f('max', 1), k.length].join(); });
       await mp.click('.studio [data-tool="select"]');
-      await drag([2.5, 2.5], [4.5, 5.5]);
+      await drag([2.5, 2.5], [2.5, 5.5]); // défilement vertical : la salle reste entière à l'écran
       eq(await box(), '0,0,4,3,20', 'glisser une salle non sélectionnée ne la déplace pas');
       await tap([2.5, 2.5]);
       ok(/Salle 5 × 4 cases/.test(await mp.textContent('.map-sel')), 'salle sélectionnée');
@@ -836,6 +836,19 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.waitForTimeout(100);
     eq(await page.locator('#print-root .ppage').count(), 7);
     await page.emulateMedia({ media: 'screen' });
+  });
+  await check('atelier sur téléphone couché : outils sur une ligne, le plan prend toute la hauteur', async () => {
+    const cx = await browser.newContext({ viewport: { width: 756, height: 369 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }); const p = await cx.newPage();
+    await p.goto(BASE + '#plans'); await p.waitForFunction(() => window.__grimoire?.db);
+    await p.click('[data-action="map-new"]'); await p.locator('.modal .btn', { hasText: 'Créer' }).click(); await p.waitForSelector('.studio');
+    await p.click('.studio [data-tool="room"]');
+    const r = await p.evaluate(() => { const b = (q) => document.querySelector(q).getBoundingClientRect(); const s = b('#map-scroll');
+      const btns = [...document.querySelectorAll('.studio-top .btn, .map-status .btn')].map((x) => { const y = x.getBoundingClientRect(); return { l: y.left, r: y.right, h: y.height, w: y.width, n: x.getAttribute('aria-label') }; }).sort((x, y) => x.l - y.l);
+      return { s: [s.right, s.bottom, s.height], btns, name: b('#map-name').right, bar: b('.map-status').left }; });
+    eq(r.s.slice(0, 2).join(), '756,369', 'plan jusqu’aux bords'); ok(r.s[2] >= 315, `hauteur du plan ${r.s[2]}`);
+    eq(r.btns.length, 7); ok(r.btns.every((x, i) => x.n && x.h >= 40 && x.w >= 40 && x.r <= 756 && (!i || x.l >= r.btns[i - 1].r)), JSON.stringify(r.btns)); ok(r.name <= r.bar, 'le nom ne passe pas sous la barre');
+    await p.click('.map-status [data-tool="pan"]'); eq(await p.locator('.map-status [data-tool="pan"]').count(), 0, 'arrêter de dessiner');
+    await cx.close();
   });
   await check('application Android : export, annulation et impression passent par le téléphone', async () => {
     const cx = await browser.newContext(); const p = await cx.newPage();

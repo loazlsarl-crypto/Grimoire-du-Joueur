@@ -24,10 +24,10 @@ export const mapStatus = (m, tool) => `<div class="map-status">
           <p class="map-dim" id="map-dim" role="status">${esc(extentLabel(m))}</p>
           <button type="button" class="btn small" data-action="map-zoom" data-step="-6" aria-label="Réduire">${ico('minus')}</button>
           <button type="button" class="btn small" data-action="map-zoom" data-step="6" aria-label="Agrandir">${ico('plus')}</button>
-          <button type="button" class="btn small" data-action="map-fit">${ico('map')} Vue d’ensemble</button>
-          <button type="button" class="btn small" data-action="map-undo" data-place="canvas" title="Annuler">${ico('undo')} <span class="lbl">Annuler</span></button>
-          <button type="button" class="btn small" data-action="map-redo" title="Rétablir">${ico('redo')} <span class="lbl">Rétablir</span></button>
-          ${tool === 'pan' ? '' : `<button type="button" class="btn small" data-action="map-tool" data-tool="pan" data-place="canvas">Arrêter de dessiner</button>`}
+          <button type="button" class="btn small" data-action="map-fit" title="Vue d’ensemble" aria-label="Vue d’ensemble">${ico('map')} <span class="lbl">Vue d’ensemble</span></button>
+          <button type="button" class="btn small" data-action="map-undo" data-place="canvas" title="Annuler" aria-label="Annuler">${ico('undo')} <span class="lbl">Annuler</span></button>
+          <button type="button" class="btn small" data-action="map-redo" title="Rétablir" aria-label="Rétablir">${ico('redo')} <span class="lbl">Rétablir</span></button>
+          ${tool === 'pan' ? '' : `<button type="button" class="btn small" data-action="map-tool" data-tool="pan" data-place="canvas" title="Arrêter de dessiner" aria-label="Arrêter de dessiner"><span class="ic-only">${ico('move')}</span><span class="lbl">Arrêter de dessiner</span></button>`}
         </div>`;
 
 // Sélection en cours (outil « Modifier »), ou null si le plan a changé depuis.

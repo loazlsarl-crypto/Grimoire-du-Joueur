@@ -20,7 +20,7 @@ const TABS = [
 
 export function render(_c, ctx) {
   const m = currentMap(ctx);
-  const close = `<button type="button" class="btn small" data-action="studio-close">${ico('close')} Fermer</button>`;
+  const close = `<button type="button" class="btn small" data-action="studio-close" aria-label="Fermer l’atelier">${ico('close')} <span class="lbl">Fermer</span></button>`;
   if (!m) return `<div class="studio"><header class="studio-top">${close}</header><p class="empty">Aucun plan. <button type="button" class="btn primary" data-action="map-new">${ico('plus')} Nouveau plan</button></p></div>`;
   const tool = currentTool(ctx);
   const tab = TABS.find((t) => t.id === ctx.ui.studioTab) || TABS[1];
