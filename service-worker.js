@@ -1,5 +1,5 @@
 // Service worker : cache local versionné des ressources statiques (fonctionnement hors réseau).
-const VERSION = 'grimoire-v1.24.0';
+const VERSION = 'grimoire-v1.25.0';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest',
   './js/actions/backup.js',
@@ -62,6 +62,7 @@ const ASSETS = [
   './fonts/vollkorn-400.woff2', './fonts/vollkorn-600.woff2', './fonts/vollkorn-700.woff2', './fonts/charm-400.woff2', './fonts/charm-700.woff2',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './textures/page-light.webp', './textures/card-light.webp', './textures/page-dark.webp', './textures/card-dark.webp', './textures/leather.webp', './textures/tile-light.webp', './textures/button-wax.webp',
+  './textures/books/cleric.webp', './textures/books/druid.webp', './textures/books/illusionist.webp', './textures/books/mage.webp', './textures/books/paladin.webp', './textures/books/ranger.webp',
   './textures/plans/dungeon-floor.webp', './textures/plans/dungeon-wall.webp', './textures/plans/dungeon-rock.webp', './textures/plans/dungeon-door.webp', './textures/plans/dungeon-water.webp',
   './textures/corner-tl-light.webp', './textures/corner-tr-light.webp', './textures/corner-tl-dark.webp', './textures/corner-tr-dark.webp',
 ];

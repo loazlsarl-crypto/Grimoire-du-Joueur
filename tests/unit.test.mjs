@@ -637,3 +637,19 @@ test('plans : objet seul, couloir, rétablir, dessin partiel', () => {
   const area = { x: 0, y: 0, cols: 2, rows: 2 };
   assert.deepEqual(cellsIn(m, area).map((v) => v.join()).sort(), cellsIn(m).filter(([x, y]) => x < 2 && y < 2 && x >= 0 && y >= 0).map((v) => v.join()).sort());
 });
+
+import { readySpells } from '../js/rules/calc.js';
+
+test('grimoire : une couverture par classe à sorts, gardée hors ligne', () => {
+  const need = CLASSES.filter((c) => classMagic(c.id).length).map((c) => `textures/books/${c.id}.webp`).sort();
+  assert.deepEqual(readdirSync(ROOT + 'textures/books').map((f) => 'textures/books/' + f).sort(), need);
+  const sw = readFileSync(ROOT + 'service-worker.js', 'utf8'); const css = readFileSync(ROOT + 'styles.css', 'utf8');
+  for (const p of need) { assert.ok(sw.includes(`'./${p}'`), p); assert.ok(css.includes(`url(${p})`), p); }
+});
+
+test('grimoire : sorts encore à lancer, par niveau', () => {
+  const m = { spells: [{ id: 'a', level: 2 }, { id: 'b', level: '1' }, { id: 'c', level: null }], preparations: [
+    { spellId: 'a', quantityPrepared: 2, quantityCast: 1 }, { spellId: 'b', quantityPrepared: 1, quantityCast: 0 }, { spellId: 'c', quantityPrepared: 1, quantityCast: 0 }, { spellId: 'b', quantityPrepared: 1, quantityCast: 1 }] };
+  assert.deepEqual(readySpells([m]), { left: 3, prepared: 5, levels: [[1, 1], [2, 1]] });
+  assert.deepEqual(readySpells([]), { left: 0, prepared: 0, levels: [] });
+});

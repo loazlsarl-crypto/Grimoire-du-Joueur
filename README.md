@@ -101,9 +101,9 @@ pour les ajuster :
 
 ## Textures d’interface
 
-Images du dossier `textures/` (WebP, environ 600 Ko en tout, gardées hors ligne) : parchemin et
+Images du dossier `textures/` (WebP, environ 900 Ko en tout, gardées hors ligne) : parchemin et
 papier des cartes en clair et en sombre, cuir de la barre du haut et du menu du bas, cases des
-nombres et des dés (`tile-light`), boutons bordeaux (`button-wax`), coins dorés
+nombres et des dés (`tile-light`), boutons bordeaux (`button-wax`), couvertures des livres de sorts (`books/`, une par classe), coins dorés
 (en haut des sections, à gauche et à droite). Pour en changer, remplacer un fichier en gardant
 son nom (texture sans raccord de 1254 px, affichée à 627 px ; coin carré sur fond transparent), puis
 changer `VERSION` dans `service-worker.js`. La version « un seul fichier » les intègre directement.

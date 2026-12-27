@@ -144,6 +144,18 @@ export function slotSummary(magic, level) {
     detail: total === null ? 'emplacements non saisis' : `${num(slot.base)} (base) + ${num(slot.bonus)} (bonus) = ${total}` };
 }
 
+// Sorts encore à lancer, tous modules de magie confondus : { left, prepared, levels: [[niveau, nombre], …] }
+export function readySpells(modules) {
+  let left = 0, prepared = 0; const by = new Map();
+  for (const m of modules) for (const p of m.preparations) {
+    const n = Math.max(0, num(p.quantityPrepared) - num(p.quantityCast));
+    prepared += num(p.quantityPrepared); left += n;
+    const lv = m.spells.find((s) => s.id === p.spellId)?.level;
+    if (n && !isEmpty(lv)) by.set(Number(lv), (by.get(Number(lv)) || 0) + n);
+  }
+  return { left, prepared, levels: [...by].sort((a, b) => a[0] - b[0]) };
+}
+
 export function canCast(prep) { return num(prep.quantityCast) < num(prep.quantityPrepared); }
 
 // Préparer un sort : incrémente la préparation existante (pas de doublon involontaire).

@@ -1,6 +1,6 @@
 // Onglet spécifique à la classe choisie, et module de magie commun (mage / clerc).
-import { THIEF_SKILLS, THIEF_COLS, COMBAT_SITUATIONS, CLASS_POWERS, ofClass, magicWords } from '../../data/model.js';
-import { thiefTotal, slotSummary, canCast, fmt, isEmpty } from '../../rules/calc.js';
+import { THIEF_SKILLS, THIEF_COLS, COMBAT_SITUATIONS, CLASS_POWERS, ofClass, magicWords, classMagic, classLabel } from '../../data/model.js';
+import { thiefTotal, slotSummary, readySpells, canCast, fmt, isEmpty } from '../../rules/calc.js';
 import { esc, field, section, list, ico } from '../dom.js';
 import { BACKSTAB_MULTS } from '../../data/catalog.js';
 import { preparedList } from '../components/spells.js';
@@ -202,13 +202,30 @@ const LAYOUTS = {
   assassin: (c) => powers(c, 'assassin') + thief(c),
 };
 
+// En-tête des classes à sorts : la couverture du livre et ce qui reste à lancer.
+const BOOKS = { cleric: 'Livre de prières', paladin: 'Livre de prières', druid: 'Livre des sorts', ranger: 'Livre des sorts' };
+const bookHead = (c, cls) => `<header class="book-head"><span class="book" data-book="${cls}" aria-hidden="true"></span>
+    <div><h2>${BOOKS[cls] || 'Grimoire'}</h2><p class="who">${esc([c.identity.name, classLabel(cls)].filter(Boolean).join(' · '))}</p>
+      <p class="ready"><b data-out="bk:ready"></b> <span data-out="bk:levels"></span></p></div></header>`;
+
+function readyText(c) {
+  const cls = c.identity.cls;
+  const r = readySpells(classMagic(cls).map((k) => c.classData[k]));
+  const prayer = cls === 'cleric' || cls === 'paladin'; const s = r.left > 1 ? 's' : '';
+  if (!r.prepared) return [prayer ? 'Aucune prière préparée' : 'Aucun sort préparé', ''];
+  if (!r.left) return [prayer ? 'Toutes les prières sont lancées' : 'Tous les sorts sont lancés', ''];
+  return [`${r.left} ${prayer ? 'prière' : 'sort'}${s} prêt${prayer ? 'e' : ''}${s}`, r.levels.map(([lv, n]) => `niv. ${lv} : ${n}`).join(' · ')];
+}
+
 export function render(c) {
   const cls = c.identity.cls;
-  return `<p class="hint">Onglet ${esc(ofClass(cls))}. Les données des autres classes sont conservées même si elles sont masquées.</p>` + LAYOUTS[cls](c);
+  const about = `<p class="hint">Onglet ${esc(ofClass(cls))}. Les données des autres classes sont conservées même si elles sont masquées.</p>`;
+  return (classMagic(cls).length ? bookHead(c, cls) : '') + LAYOUTS[cls](c) + about;
 }
 
 export function outputs(c) {
   const o = {};
+  [o['bk:ready'], o['bk:levels']] = readyText(c);
   const t = c.classData.thief;
   for (const [k] of THIEF_SKILLS) { const r = thiefTotal(t.skills[k]); o['th:' + k] = fmt(r.value); o[`th:${k}:d`] = r.detail; }
   for (const key of ['mage', 'cleric']) {
