@@ -2,9 +2,11 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
+<!-- seuls les scripts de l'application s'exécutent ; réseau : sauvegarde en ligne (https), adresse modifiable -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Grimoire du joueur</title>
-<meta name="claude:search" content="Application de fiches de personnage pour un jeu de rôle fantasy de deuxième édition, en français : guerrier, voleur, mage et clerc. On y gère identité, caractéristiques, combat, inventaire, compétences, sorts et journal, avec un mode Partie pour les PV, les dés et les sorts. Interface anthracite et parchemin à accents dorés, utilisable sur téléphone et ordinateur, imprimable en A4.">
+<meta name="claude:search" content="Application de fiches de personnage pour un jeu de rôle fantasy de deuxième édition, en français : neuf classes, du guerrier au druide. On y gère identité, caractéristiques, combat, inventaire, compétences, sorts et journal, avec un mode Partie pour les PV, les dés et les sorts. Interface parchemin et cuir à accents dorés, utilisable sur téléphone et ordinateur, imprimable en A4.">
 <meta name="description" content="Fiches de personnage personnelles pour vos parties : gestion, mode partie, dés, sorts, sauvegarde locale.">
 <meta name="theme-color" content="#331b17">
 <link rel="manifest" href="manifest.webmanifest">

@@ -46,7 +46,7 @@ export function render(c, ctx) {
     return `<li class="card weapon">
       <div><b>${esc(w.name || 'Arme sans nom')}</b><small class="detail">TACO ${esc(fmt(r.value))} · Dégâts ${esc(w.dmgSM || '—')} / ${esc(w.dmgL || '—')}${weaponDmg(w).value ? ` (${weaponDmg(w).value > 0 ? '+' : ''}${weaponDmg(w).value})` : ''}${w.attacks ? ' · ' + esc(w.attacks) + ' att./rd' : ''}</small></div>
       <div class="w-btns">
-        ${!isEmpty(w.ammo) ? `<span class="ammo">Mun. <b data-out="ammo:${esc(w.id)}">${esc(w.ammo)}</b></span><button type="button" class="btn small" data-action="ammo-use" data-id="${esc(w.id)}"${Number(w.ammo) <= 0 ? ' disabled' : ''}>−1</button>` : ''}
+        ${!isEmpty(w.ammo) ? `<span class="ammo">Mun. <b data-out="ammo:${esc(w.id)}">${esc(w.ammo)}</b></span><button type="button" class="btn small" data-action="ammo-use" data-id="${esc(w.id)}" aria-label="Retirer une munition : ${esc(w.name || 'arme sans nom')}"${Number(w.ammo) <= 0 ? ' disabled' : ''}>−1</button>` : ''}
         ${weaponRollButtons(w, { primary: true })}
       </div></li>`;
   }).join('') : '<li class="empty">Aucune arme. Ajoutez-en dans l’écran Combat.</li>';
@@ -69,7 +69,7 @@ export function render(c, ctx) {
       <button type="button" class="btn small" data-action="recover" data-cls="${k}">Récupération…</button></section>`).join('');
   let thief = '';
   if (classGroup(cls) === 'thief') {
-    thief = `<section class="card"><h2>Talents de voleur</h2><ul class="tskills">${THIEF_SKILLS.map(([k, l]) => `<li><span>${l}</span><b data-out="th:${k}">—</b><button type="button" class="btn small" data-action="roll-thief" data-skill="${k}">D100</button></li>`).join('')}</ul></section>`;
+    thief = `<section class="card"><h2>Talents de voleur</h2><ul class="tskills">${THIEF_SKILLS.map(([k, l]) => `<li><span>${l}</span><b data-out="th:${k}">—</b><button type="button" class="btn small" data-action="roll-thief" data-skill="${k}" aria-label="Jet D100 : ${esc(l)}">D100</button></li>`).join('')}</ul></section>`;
   }
 
   const tl = chosenTalents(c);
@@ -90,7 +90,7 @@ export function render(c, ctx) {
       <div class="col"><section class="card p-scores"><h2>Caractéristiques</h2>${tiles}${stats}${dice}</section>
         <section class="card p-note"><h2>Note rapide</h2>
           <label for="quick-note" class="sr-only">Note rapide</label>
-          <textarea id="quick-note" rows="2" data-submit="quick-note" placeholder="Indice, décision, événement…"></textarea>
+          <textarea id="quick-note" rows="2" data-submit="quick-note" data-ui="quickNote" placeholder="Indice, décision, événement…">${esc(ctx.ui.quickNote || '')}</textarea>
           <button type="button" class="btn small" data-action="quick-note">Ajouter au journal</button></section>
       </div>
       <div class="col">${isCaster(cls) ? magic + arms : arms + magic}${thief}${talents}${comps}
@@ -102,7 +102,8 @@ export function render(c, ctx) {
 function effLabel(e) {
   if (isEmpty(e.duration)) return e.unit === 'autre' ? 'manuel' : '—';
   if (e.unit === 'rounds' && Number(e.duration) === 0) return 'terminé';
-  return `${e.duration} ${e.unit === 'autre' ? '' : e.unit}`.trim();
+  const unit = e.unit === 'autre' ? '' : Number(e.duration) === 1 ? e.unit.replace(/s$/, '') : e.unit; // « 1 round »
+  return `${e.duration} ${unit}`.trim();
 }
 
 

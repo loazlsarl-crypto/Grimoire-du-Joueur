@@ -3,10 +3,10 @@
 Application web personnelle de fiches de personnage pour vos parties de jeu de rôle fantasy
 (2e édition), en français. Neuf classes : guerrier, paladin, rôdeur, voleur, assassin, mage,
 illusionniste, clerc et druide. Fonctionne sur
-Android et ordinateur, hors réseau, sans compte ni serveur.
+Android et ordinateur, hors réseau, sans compte (une sauvegarde en ligne est proposée, facultative).
 
-> Application personnelle non officielle. Aucune table de règles n’est intégrée : toutes les
-> valeurs sont saisies selon les règles de votre MJ. Les calculs se limitent à des additions
+> Application personnelle non officielle. Les règles restent celles de votre MJ : les tableaux d’armes et les
+> listes de sorts servent seulement à pré-remplir des lignes modifiables. Les calculs se limitent à des additions
 > transparentes (avec le détail affiché) et chaque valeur calculée accepte une correction manuelle.
 
 ## Démarrage
@@ -39,6 +39,7 @@ l'application sont dans l'APK, elle marche donc sans réseau. L'enveloppe est da
 exports (`js/core/files.js`) et ouvre l'impression Android. L'application s'affiche en plein écran, sans les barres
 d'Android (un glissement depuis le bord les montre un instant). L'accès réseau ne sert qu'à la sauvegarde en ligne.
 Les données de l'APK sont séparées de celles du navigateur : passer par la sauvegarde en ligne ou par un export/import.
+Une mise à jour les conserve ; désinstaller l'application les efface, et la sauvegarde du téléphone par Google ne les contient pas.
 La clé de signature (`android/grimoire.keystore` et `android/keystore.pass`) n'est pas dans le dépôt : il faut la
 conserver, car une mise à jour signée avec une autre clé ne peut pas s'installer par-dessus.
 
@@ -95,13 +96,17 @@ pour les ajuster :
 - Enregistrement automatique après chaque modification dans **IndexedDB** (portraits stockés en Blob),
   avec repli sur `localStorage` puis mémoire si le navigateur l’interdit. L’état est affiché en haut :
   « Enregistré » ou « Erreur d’enregistrement ».
-- Aucune donnée n’est envoyée à un serveur, aucune télémétrie.
-- Pas de synchronisation automatique entre appareils : utilisez **Exporter** puis **Importer**.
+- Aucune télémétrie. Sans compte, aucune donnée n’est envoyée à un serveur ; avec un compte, personnages et plans sont
+  copiés en ligne (voir « Sauvegarde en ligne »).
+- Sans compte, pour changer d’appareil : **Exporter** puis **Importer**.
+- Application ouverte dans deux onglets : chacun reçoit les modifications de l'autre, aucun n'écrase l'autre.
+- Le même personnage modifié sur deux appareils entre deux synchronisations : seule la version la plus récente est gardée.
+- Un lien de connexion reçu par e-mail demande une confirmation, et ne remplace jamais un compte déjà ouvert.
 - Les données vivent dans le navigateur : vider les données du site les efface. Exportez régulièrement.
 
 ## Textures d’interface
 
-Images du dossier `textures/` (WebP, environ 900 Ko en tout, gardées hors ligne) : parchemin et
+Images du dossier `textures/` (WebP, environ 800 Ko en tout, gardées hors ligne) : parchemin et
 papier des cartes en clair et en sombre, cuir de la barre du haut et du menu du bas, cases des
 nombres et des dés (`tile-light`), boutons bordeaux (`button-wax`), couvertures des livres de sorts (`books/`, une par classe), coins dorés
 (en haut des sections, à gauche et à droite). Pour en changer, remplacer un fichier en gardant
@@ -127,11 +132,14 @@ dans la boîte d’impression du navigateur.
 ## Structure
 
 ```
-index.html              coquille de l’application
+index.html              coquille de l’application, politique de sécurité (seuls les scripts de js/ s’exécutent)
 styles.css              thème (anthracite, parchemin, or) + styles d’impression A4
 manifest.webmanifest    PWA
 service-worker.js       cache hors ligne versionné
 icons/                  icônes originales (SVG + PNG)
+fonts/, textures/       polices et images locales
+android/                enveloppe de l’application Android
+tools/                  construction de l’APK et de la version « un seul fichier »
 js/app.js               point d’entrée : déclare les écrans, enregistre les actions, démarre
 
 js/data/                données, sans accès à l’écran
@@ -143,6 +151,8 @@ js/data/                données, sans accès à l’écran
   ambiences.js          ambiances des plans : matières (motif, couleur) du sol, des murs, des portes…
   maps.js               plans de donjon : modèle et opérations (peindre, salle, symboles, annulation)
   storage.js            persistance IndexedDB / localStorage / mémoire
+  sync.js               sauvegarde en ligne : fusion de deux bases
+  cloud-config.js       adresse et clé publique du projet Supabase
 js/rules/calc.js        calculs purs (PV, poids, CA, TACO, emplacements, dés…)
 
 js/core/                noyau
@@ -151,10 +161,11 @@ js/core/                noyau
   fields.js             liaison des champs [data-path] au personnage
   events.js             répartiteur : data-action, data-change, data-input, data-submit, data-ui
   portraits.js          portraits (blobs)
-  files.js              téléchargement de fichiers
+  files.js              téléchargement de fichiers, impression (navigateur ou Android)
+  cloud.js              sauvegarde en ligne : compte et échanges
 
 js/actions/             ce que font les boutons, par domaine
-  navigation, characters, rows, sheet, combat, dice, inventory, magic, maps, backup
+  navigation, characters, rows, sheet, combat, dice, inventory, magic, maps, backup, cloud
 
 js/ui/                  affichage
   dom.js                échappement HTML, champs liés, listes dynamiques, icônes
@@ -218,7 +229,7 @@ conservés, injection HTML neutralisée, hors ligne après chargement, absence d
 - Tableaux du livre : le tableau 93 (facteur de rapidité, ajustements par type d’armure) n’est pas repris ; pour les sorts, seuls le nom et le niveau sont pré-remplis.
 - Plans de donjon : le dessin se fait au doigt, au stylet ou à la souris (pas au clavier).
 - Synchronisation entre appareils facultative (compte en ligne Supabase) ; portraits et réglages restent sur chaque appareil.
-- Aucune règle ni table officielle intégrée ; les jets affichent le résultat brut, le MJ tranche.
+- Aucune règle appliquée automatiquement ; les jets affichent le résultat brut, le MJ tranche.
 - Pas de moteur de combat : l’application assiste la partie sur table.
 - Dans un aperçu intégré (cadre sandbox), l’impression, le service worker et parfois le stockage
   peuvent être bloqués : utilisez la version autonome servie en HTTP(S).

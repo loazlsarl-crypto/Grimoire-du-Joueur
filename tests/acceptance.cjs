@@ -25,6 +25,9 @@ async function check(name, fn) {
   try { await fn(); passes++; console.log('  ✓ ' + name); }
   catch (e) { failures++; console.log('  ✗ ' + name + '\n      ' + (e.stack || e).toString().split('\n').slice(0, 3).join('\n      ')); }
 }
+// scénario qui a son propre contexte de navigateur : il tourne en même temps que les autres
+const side = [];
+function checkAside(name, fn) { side.push(check(name, fn)); }
 function eq(a, b, msg) { if (a !== b) { const s = (x) => { const t = JSON.stringify(x); return t && t.length > 300 ? diff(a, b) : t; }; throw new Error(`${msg || ''} attendu ${s(b)}, obtenu ${s(a)}`); } }
 function diff(a, b) { a = String(a); b = String(b); let i = 0; while (a[i] === b[i]) i++; return `…[diff à ${i}] ${a.slice(i - 60, i + 60)} || ${b.slice(i - 60, i + 60)}`; }
 function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
@@ -495,6 +498,33 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     } finally { await mctx.close(); }
   });
 
+  await check('gestes au doigt : sélection périmée, tremblement, geste rapide, glissement, écran tourné', async () => {
+    const tc = await browser.newContext({ viewport: { width: 412, height: 860 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+    const tp = await tc.newPage();
+    try {
+      await tp.goto(BASE + '#plans'); await tp.waitForFunction(() => window.__grimoire?.db);
+      await tp.click('[data-action="map-new"]'); await tp.locator('.modal .btn', { hasText: 'Créer' }).click(); await tp.waitForSelector('.studio');
+      const cdp = await tc.newCDPSession(tp);
+      const touch = (type, p) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: p ? [{ ...p, id: 1 }] : [] });
+      const at = (x, y) => tp.evaluate(([x, y]) => { const s = document.querySelector('#map-space'), r = s.getBoundingClientRect(), c = +s.dataset.cell; return { x: r.left + (x - s.dataset.x0) * c, y: r.top + (y - s.dataset.y0) * c }; }, [x, y]);
+      const drag = async (a, b, n = 3) => { const p = await at(...a), q = await at(...b); await touch('touchStart', p); for (let i = 1; i <= n; i++) await touch('touchMove', { x: p.x + (q.x - p.x) * i / n, y: p.y + (q.y - p.y) * i / n }); await touch('touchEnd'); await tp.waitForTimeout(60); };
+      const tool = (t, tab) => tp.click(`[data-tab="${tab}"]`).then(() => tp.click(`.studio-tools [data-tool="${t}"]`));
+      const map = () => tp.evaluate(() => JSON.parse(JSON.stringify(window.__grimoire.db.maps[0]))); const cells = async () => Object.keys((await map()).cells).length;
+      await tp.evaluate(async () => { const M = await import('./js/data/maps.js'); const g = window.__grimoire; M.applyShape(g.db.maps[0], 'room', 0, 0, 4, 3); M.placeToken(g.db.maps[0], 1, 1, 'altar'); g.ui.mapCell = 26; g.render(); });
+      await tool('select', 'trace'); await touch('touchStart', await at(3.5, 2.5)); await touch('touchEnd'); await tp.waitForSelector('.map-sel');
+      await tool('room', 'trace'); await drag([0.5, 6.5], [3.5, 8.5]); eq(await cells(), 32);
+      await tool('select', 'trace'); await drag([3.5, 2.5], [5.5, 2.5]);
+      eq(await cells(), 32, 'la salle tracée depuis la sélection n’est pas perdue');
+      await tool('erase', 'trace'); await drag([1.4, 1.5], [1.6, 1.5]);
+      eq((await map()).tokens.length, 0); eq(await cells(), 32, 'un doigt qui tremble n’efface pas aussi le sol');
+      await tool('water', 'terrain'); await drag([-5.5, 4.5], [4.5, 4.5], 2);
+      eq(await cells(), 43, 'geste rapide sans trous');
+      await tool('door', 'doors'); await drag([1.5, 1.5], [1.5, 4.5]); eq((await map()).tokens.length, 0, 'glisser avec un symbole ne pose rien');
+      await tp.setViewportSize({ width: 860, height: 412 }); await tp.waitForTimeout(200);
+      ok(await tp.evaluate(() => { const a = document.querySelector('#map-scroll').getBoundingClientRect(), b = document.querySelector('#map-canvas').getBoundingClientRect(); return b.left <= a.left && b.top <= a.top && b.right >= a.right && b.bottom >= a.bottom; }), 'écran tourné : plan redessiné partout');
+    } finally { await tc.close(); }
+  });
+
   await check('atelier plein écran : ambiance, tracé, angles, retour', async () => {
     await go('plans');
     await page.click('[data-action="map-new"]');
@@ -533,7 +563,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
   });
 
   console.log('Sauvegarde en ligne');
-  await check('deux appareils, un compte : création, synchronisation, suppression, erreurs', async () => {
+  checkAside('deux appareils, un compte : création, synchronisation, suppression, erreurs', async () => {
     // faux serveur Supabase : comptes, jetons et table grimoire_saves en mémoire
     const users = {}, rows = {};
     const session = (u) => ({ access_token: 'tok-' + u.id, refresh_token: 'ref-' + u.id, expires_in: 3600, user: { id: u.id, email: u.email } });
@@ -602,11 +632,46 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
       ok(!rows.u1.data.characters.some((c) => c.id === nyx) && rows.u1.data.deleted[nyx], 'suppression envoyée');
       await A.p.click('[data-action="cloud-sync"]'); await synced(A.p);
       eq(await names(A.p), '', 'Nyx supprimé aussi sur A');
+      // sauvegarde plus ancienne remise en place : la synchronisation ne la remplace ni ne la supprime ; l'aperçu reste affiché
+      const old = await A.p.evaluate(async (id) => {
+        const { buildExport, newCharacter } = await import('./js/data/model.js');
+        const c = newCharacter({ name: 'Nyx retrouvée' }); c.id = id; c.createdAt = c.updatedAt = '2020-01-01T00:00:00.000Z';
+        return JSON.stringify(buildExport([c]));
+      }, nyx);
+      await A.p.setInputFiles('#import-file', { name: 'ancien.json', mimeType: 'application/json', buffer: Buffer.from(old) });
+      await A.p.waitForSelector('#imp-go');
+      await A.p.evaluate(() => window.__grimoire.cloud.syncNow()); await synced(A.p);
+      await A.p.click('#imp-go'); await A.p.locator('.modal .btn', { hasText: 'Importer' }).click();
+      await A.p.waitForFunction(() => window.__grimoire.db.characters.length === 2);
+      await A.p.click('[data-action="cloud-sync"]'); await synced(A.p);
+      eq(await names(A.p), ',Nyx retrouvée', 'personnage restauré gardé après synchronisation');
+      // lien reçu par e-mail : un compte ouvert n'est jamais remplacé ; sinon le joueur confirme d'abord
+      const link = `access_token=x.${Buffer.from(JSON.stringify({ sub: 'pirate', email: 'autre@exemple.fr' })).toString('base64url')}.x&refresh_token=r&expires_in=3600&type=signup`;
+      const openLink = async (d) => { const p = await d.cx.newPage(); await p.goto(BASE + '#' + link); await p.waitForFunction(() => window.__grimoire?.cloud && document.querySelector('#main').dataset.view === 'sauvegardes'); return p; };
+      const other = await openLink(A); ok(/ouvre un autre compte/.test(await other.textContent('.modal')), 'le joueur est prévenu'); await other.click('.modal .btn');
+      eq(await other.evaluate(() => window.__grimoire.cloud.email), 'mj@exemple.fr', 'compte conservé'); await other.close();
+      const C = await device(), p2 = await openLink(C);
+      await p2.locator('.modal', { hasText: 'autre@exemple.fr' }).locator('.btn', { hasText: 'Annuler' }).click();
+      eq(await p2.evaluate(() => window.__grimoire.cloud.connected), false, 'refus : pas connecté'); ok(!rows.pirate); await C.cx.close();
       // déconnexion : les données restent sur l'appareil
       await A.p.click('[data-action="cloud-logout"]'); await A.p.locator('.modal .btn', { hasText: 'Se déconnecter' }).click(); await A.p.waitForTimeout(200);
       ok(await A.p.locator('#cloud-email').isVisible(), 'formulaire de connexion après déconnexion');
-      eq(await A.p.evaluate(() => window.__grimoire.db.characters.length), 1, 'données gardées sur l’appareil');
+      eq(await A.p.evaluate(() => window.__grimoire.db.characters.length), 2, 'données gardées sur l’appareil');
     } finally { await A.cx.close(); await B.cx.close(); }
+  });
+
+  checkAside('deux onglets ouverts : aucun n’écrase le travail de l’autre ; connexion IndexedDB rouverte', async () => {
+    const cx = await browser.newContext();
+    try {
+      const open = async () => { const p = await cx.newPage(); await p.goto(BASE + '#fiche'); await p.waitForFunction(() => document.querySelector('#save-status').dataset.state === 'ok'); return p; };
+      const T1 = await open(), T2 = await open();
+      await T1.fill('#f-identity_name', 'Nyx'); await T1.evaluate(() => window.__grimoire.flush());
+      await T2.waitForFunction(() => window.__grimoire.c.identity.name === 'Nyx');
+      await T2.evaluate(() => window.__grimoire.storage.db.close()); // fermée par le navigateur
+      await T2.fill('#f-identity_race', 'Elfe'); await T2.evaluate(() => window.__grimoire.flush());
+      await T1.reload(); await T1.waitForFunction(() => window.__grimoire?.c);
+      eq(await T1.evaluate(() => { const i = window.__grimoire.c.identity; return i.name + ' ' + i.race; }), 'Nyx Elfe');
+    } finally { await cx.close(); }
   });
 
   console.log('Sauvegarde');
@@ -673,7 +738,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await page.fill('#f-identity_name', '<img src=x onerror="window.__pwned=1">');
     await go('accueil');
     await go('partie');
-    eq(await page.evaluate(() => window.__pwned), undefined);
+    eq(await page.evaluate(() => window.__pwned), undefined); eq(await page.locator('img[src="x"]').count(), 0, 'aucune balise créée');
     ok((await page.locator('.play-head h1').textContent()).includes('<img'), 'texte affiché littéralement');
     await go('fiche'); await page.fill('#f-identity_name', 'Sill');
   });
@@ -755,10 +820,13 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
 
   console.log('Écrans');
   const routes = ['accueil', 'fiche', 'combat', 'sac', 'competences', 'classe', 'journal', 'partie', 'plans', 'sauvegardes'];
-  const all = (await db()).characters;
+  const base = await db(), all = base.characters;
   for (const [label, vp] of [['téléphone 360 px', { width: 360, height: 780 }], ['tablette 820 px', { width: 820, height: 1180 }], ['ordinateur 1366 px', { width: 1366, height: 900 }]]) {
-    await check(`${label} : aucun débordement horizontal, sur chaque écran et chaque classe`, async () => {
-      await page.setViewportSize(vp);
+    checkAside(`${label} : aucun débordement horizontal, sur chaque écran et chaque classe`, async () => {
+      const cx = await browser.newContext({ viewport: vp }), page = await cx.newPage();
+      await page.goto(BASE + '#fiche'); await page.waitForFunction(() => window.__grimoire?.db);
+      await page.evaluate((d) => { const g = window.__grimoire; g.db = d; g.save(); g.render(); }, base);
+      const go = async (r) => { await page.evaluate((x) => { location.hash = x; }, r); await page.waitForTimeout(120); };
       const bad = [];
       for (const c of all) {
         await page.selectOption('#char-switch', c.id);
@@ -773,7 +841,7 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
           if (o.sw > o.w || o.wide.length) bad.push(`${c.identity.cls}/${r}: ${o.sw}>${o.w} ${o.wide.join(' ')}`);
         }
       }
-      ok(!bad.length, bad.join('\n'));
+      ok(!bad.length, bad.join('\n')); await cx.close();
     });
   }
   await check('boutons tactiles ≥ 40 px sur téléphone', async () => {
@@ -781,6 +849,25 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     await go('partie');
     const small = await page.evaluate(() => [...document.querySelectorAll('#main button, #bottom-nav a, #bottom-nav button')].filter((b) => b.offsetParent && b.getBoundingClientRect().height < 40).map((b) => b.textContent.trim()));
     ok(!small.length, small.join(', '));
+  });
+  await check('téléphone : arme avec munitions, écriture et tableaux entiers, champ atteint au clavier visible', async () => {
+    await page.setViewportSize({ width: 360, height: 780 });
+    const undo = await page.evaluate(() => { // arc de passage, retiré à la fin
+      const g = window.__grimoire; g.c.combat.weapons.push({ id: 'arc-test', name: 'Arc long gypse', dmgSM: '1-6', dmgL: '1-6', ammo: 12, equipped: true }); g.render(); return g.ui.mark.combat ?? null;
+    });
+    const cut = await page.$$eval('.w-btns > *', (a) => a.filter((e) => e.scrollWidth > e.clientWidth + 1 && e.clientWidth).map((e) => e.textContent.trim()));
+    await page.evaluate(() => { window.__grimoire.ui.mark.combat = '*'; }); await go('combat');
+    const lines = await page.$$eval('#main input[type=text]', (a) => a.filter((e) => e.offsetParent && e.scrollHeight > e.clientHeight).map((e) => e.id));
+    const wide = await page.$$eval('.tbl-wrap', (a) => a.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.firstChild.className));
+    const hidden = [];
+    await page.evaluate(() => { window.scrollTo(0, 0); document.getElementById('main').focus(); });
+    for (let i = 0; i < 40; i++) {
+      await page.keyboard.press('Tab');
+      const h = await page.evaluate(() => { const e = document.activeElement, nav = document.querySelector('#bottom-nav').getBoundingClientRect().top; return e.closest('#main') && e.getBoundingClientRect().bottom > nav + 1 ? e.id || e.className : ''; });
+      if (h) hidden.push(h);
+    }
+    await page.evaluate((m) => { const g = window.__grimoire; g.c.combat.weapons = g.c.combat.weapons.filter((w) => w.id !== 'arc-test'); if (m) g.ui.mark.combat = m; else delete g.ui.mark.combat; g.render(); }, undo);
+    eq(cut.join(), '', 'boutons d’arme coupés'); eq(lines.join(), '', 'bas des lettres coupé'); eq(wide.join(), '', 'tableau à faire défiler'); eq(hidden.join(), '', 'champ caché par la barre');
   });
   await check('téléphone : chapitres, signets (une section à la fois), « Tout » et sommaire', async () => {
     await page.setViewportSize({ width: 412, height: 860 });
@@ -837,7 +924,20 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     eq(await page.locator('#print-root .ppage').count(), 7);
     await page.emulateMedia({ media: 'screen' });
   });
-  await check('atelier sur téléphone couché : outils sur une ligne, le plan prend toute la hauteur', async () => {
+  checkAside('téléphone, clavier ouvert : le champ atteint n’est jamais caché sous une barre', async () => {
+    const cx = await browser.newContext({ viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true }); const p = await cx.newPage();
+    await p.goto(BASE + '#fiche'); await p.waitForFunction(() => window.__grimoire?.db);
+    await p.click('.marks [data-key="*"]');
+    for (const vp of [{ width: 412, height: 500 }, { width: 915, height: 180 }]) { // hauteur laissée par le clavier (application Android)
+      await p.setViewportSize(vp); await p.evaluate(() => window.scrollTo(0, 0));
+      const hidden = await p.evaluate(() => [...document.querySelectorAll('#main input, #main textarea, #main select')].filter((f) => f.checkVisibility() && f.type !== 'checkbox' && f.type !== 'file').filter((f) => {
+        f.focus(); const r = f.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(20, r.height / 2)) !== f;
+      }).map((f) => f.id));
+      eq(hidden.join(), '', `${vp.width} × ${vp.height}`);
+    }
+    await cx.close();
+  });
+  checkAside('atelier sur téléphone couché : outils sur une ligne, le plan prend toute la hauteur', async () => {
     const cx = await browser.newContext({ viewport: { width: 756, height: 369 }, hasTouch: true, isMobile: true, deviceScaleFactor: 1 }); const p = await cx.newPage();
     await p.goto(BASE + '#plans'); await p.waitForFunction(() => window.__grimoire?.db);
     await p.click('[data-action="map-new"]'); await p.locator('.modal .btn', { hasText: 'Créer' }).click(); await p.waitForSelector('.studio');
@@ -874,6 +974,62 @@ function ok(v, msg) { if (!v) throw new Error(msg || 'condition fausse'); }
     eq(await p.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 0);
     await cx.close();
   });
+  // chaque scénario part d'une base neuve, dans son propre contexte
+  const fresh = async (route, fn) => {
+    const cx = await browser.newContext(); const p = await cx.newPage();
+    await p.goto(BASE + route); await p.waitForFunction(() => window.__grimoire?.db && document.querySelector('#main').dataset.view);
+    await fn(p, cx); await cx.close();
+  };
+  const edit = (p, src) => p.evaluate((x) => { const g = window.__grimoire; new Function('c', x)(g.c); g.render(); }, src);
+  checkAside('saisie faite juste avant de fermer ou de recharger : enregistrée', () => fresh('#fiche', async (p) => {
+    for (const v of ['Nain', 'Elfe', 'Gnome']) { await p.fill('#f-identity_race', v); await p.reload(); await p.waitForSelector('#f-identity_race'); eq(await p.inputValue('#f-identity_race'), v); }
+  }));
+  checkAside('lecture en échec au démarrage : les données ne sont pas remplacées par une fiche vierge', () => fresh('#fiche', async (p) => {
+    await p.fill('#f-identity_name', 'Héros'); await p.evaluate(() => window.__grimoire.flush());
+    await p.addInitScript(() => {
+      if (sessionStorage.fail !== '1') return;
+      sessionStorage.fail = '0'; let n = 0; const get = IDBObjectStore.prototype.get;
+      IDBObjectStore.prototype.get = function (k) { if (k === 'db' && ++n >= 2) throw new DOMException('panne', 'UnknownError'); return get.call(this, k); };
+    });
+    await p.evaluate(() => { sessionStorage.fail = '1'; }); await p.reload();
+    await p.waitForSelector('.banner.err'); await p.reload(); await p.waitForSelector('#f-identity_name');
+    eq(await p.inputValue('#f-identity_name'), 'Héros');
+  }));
+  checkAside('boîtes : Entrée ne rouvre pas, double clic, texte sélectionné, Retour, Échap et clavier', () => fresh('#fiche', async (p) => {
+    const n = () => p.locator('.modal').count();
+    const to = async (r) => { await p.evaluate((x) => { location.hash = x; }, r); await p.waitForTimeout(100); };
+    await to('sac'); await p.click('[data-action="coin"][data-coin="po"][data-dir="1"]'); await p.fill('#dlg-num', '10'); await p.keyboard.press('Enter'); await p.waitForTimeout(100);
+    eq(await n(), 0, 'après Entrée'); eq(await p.evaluate(() => window.__grimoire.c.inventory.purse.po), 10);
+    await p.click('[data-action="coin"][data-coin="po"][data-dir="1"]'); await p.goBack(); await p.waitForTimeout(150); eq(await n(), 0, 'après Retour');
+    await to('accueil'); await p.dblclick('[data-action="new-char"]'); eq(await n(), 1, 'double clic');
+    await p.fill('#nc-name', 'Un nom'); const b = await p.locator('#nc-name').boundingBox();
+    await p.mouse.move(b.x + 40, b.y + 8); await p.mouse.down(); await p.mouse.move(10, b.y + 8, { steps: 4 }); await p.mouse.up(); eq(await n(), 1, 'sélection relâchée dehors');
+    await p.keyboard.press('Escape'); eq(await n(), 0, 'Échap');
+    await p.click('#toc'); await p.keyboard.press('Tab'); eq(await p.evaluate(() => document.activeElement.closest('.toc') && document.activeElement.tagName), 'A', 'liens du sommaire');
+  }));
+  checkAside('mode Partie : note en cours gardée, dés mal saisis refusés, PV vides, dernier jet propre au personnage', () => fresh('#partie', async (p) => {
+    await p.click('.hp-step.damage[data-amount="5"]'); eq(await p.evaluate(() => window.__grimoire.c.combat.hpCur), null, 'vide ≠ 0');
+    await edit(p, 'c.combat.hpMax = 20; c.combat.hpCur = 20');
+    await p.fill('#quick-note', 'Indice'); await p.click('.hp-step.damage[data-amount="1"]'); eq(await p.inputValue('#quick-note'), 'Indice');
+    await p.click('button[data-action="quick-note"]'); eq(await p.inputValue('#quick-note'), '');
+    await p.fill('#dice-mod', '2x'); await p.click('[data-sides="6"]'); eq(await p.locator('.roll').count(), 0, 'modificateur illisible');
+    await p.fill('#dice-mod', '2'); await p.click('[data-sides="6"]'); eq(await p.locator('.roll').count(), 1);
+    await p.evaluate(() => { const g = window.__grimoire; const d = structuredClone(g.c); d.id = 'autre'; g.db.characters.push(d); g.render(); });
+    await p.selectOption('#char-switch', 'autre'); eq(await p.locator('.roll').count(), 0, 'jet de l’autre personnage');
+  }));
+  checkAside('suppression pendant une synchronisation : seul le personnage choisi disparaît', () => fresh('#accueil', async (p) => {
+    await p.evaluate(() => { const g = window.__grimoire; g.db.characters = ['A', 'B', 'C'].map((n) => { const c = structuredClone(g.c); c.id = c.identity.name = n; return c; }); g.db.activeCharacterId = 'A'; g.render(); });
+    await p.click('[data-action="del-char"][data-id="B"]');
+    await p.evaluate(() => { const { db } = window.__grimoire; db.characters = db.characters.filter((c) => c.id !== 'A'); });
+    await p.locator('.modal .btn.danger').click(); await p.waitForTimeout(100);
+    eq(await p.evaluate(() => window.__grimoire.db.characters.map((c) => c.id).join()), 'C');
+  }));
+  checkAside('« Aller au contenu » reste sur l’écran, ligne ajoutée visible malgré une recherche', () => fresh('#journal', async (p) => {
+    await p.focus('.skip'); await p.keyboard.press('Enter'); await p.waitForTimeout(100); eq(await p.evaluate(() => window.__grimoire.route), 'journal');
+    await p.evaluate(() => { const g = window.__grimoire; g.ui.noteQuery = 'dragon'; g.render(); });
+    await p.click('[data-action="row-add"][data-list="journal.notes"]'); ok(await p.locator('ul[data-list="journal.notes"] li.row-card').isVisible());
+  }));
+  await Promise.all(side);
   await check('aucune erreur JavaScript ni boîte native', async () => { ok(!errors.length, errors.join('\n')); });
 
   await browser.close();

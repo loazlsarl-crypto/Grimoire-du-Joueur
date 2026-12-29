@@ -68,7 +68,9 @@ export const actions = {
     if (!(await confirmDialog('Récupération', `Rendre disponibles les ${used.reduce((a, p) => a + p.quantityCast, 0)} sort(s) lancé(s) ? Les préparations sont conservées.`, { ok: 'Récupérer' }))) return;
     const changes = used.map((p) => ({ path: castPath(key, p), delta: -p.quantityCast }));
     for (const p of used) p.quantityCast = 0;
+    const from = m.reserves.lastRest;
     m.reserves.lastRest = new Date().toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' });
+    changes.push({ path: `classData.${key}.reserves.lastRest`, from, to: m.reserves.lastRest });
     ctx.addHistory(c, 'recover', 'Récupération des sorts', changes);
     ctx.touch(c); ctx.render();
   },

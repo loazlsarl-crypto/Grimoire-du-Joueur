@@ -7,6 +7,7 @@
 //   sync(root, ctx)  facultatif : ajustement léger après rendu et après une saisie [data-ui] (filtres)
 import { classLabel } from '../data/model.js';
 import { esc, ico } from '../ui/dom.js';
+import { closeDialogs } from '../ui/dialogs.js';
 import { ctx } from './context.js';
 
 const $ = (s) => document.querySelector(s);
@@ -81,8 +82,11 @@ export function render({ keepScroll = true } = {}) {
   const y = window.scrollY;
   renderNav();
   const m = main();
+  // case cochée ou bouton actionné au clavier : le focus y revient, au lieu de repartir au début de la page
+  const act = m.contains(document.activeElement) && document.activeElement.matches('input[type=checkbox],select,button') && m.dataset.view === r.id ? document.activeElement.id : '';
   // un champ en cours de saisie est validé avant d'être remplacé
   if (m.contains(document.activeElement) && document.activeElement.dataset?.path) document.activeElement.blur();
+  if ((m.dataset.char ?? '') !== (c ? c.id : '')) ctx.ui.lastRoll = null; // le dernier jet appartient au personnage quitté
   const needsChar = r.needsChar !== false;
   if (needsChar && !c) {
     m.innerHTML = `<div class="card"><p>Aucun personnage sélectionné.</p><button type="button" class="btn primary" data-action="new-char">${ico('plus')} Créer un personnage</button></div>`;
@@ -108,6 +112,7 @@ export function render({ keepScroll = true } = {}) {
   });
   refresh();
   if (!needsChar || c) { r.view.mount?.(m, ctx); r.view.sync?.(m, ctx); }
+  if (act) document.getElementById(act)?.focus({ preventScroll: true });
   window.scrollTo(0, keepScroll ? y : 0);
 }
 
@@ -144,6 +149,11 @@ export function go(route) {
 
 export function onHash() {
   const h = location.hash.replace(/^#/, '');
+  if (h === 'main') { // lien « Aller au contenu » : ce n'est pas un écran
+    history.replaceState(null, '', '#' + ctx.route);
+    if (main().dataset.view) { main().focus(); return; }
+  }
+  closeDialogs(); // bouton Retour avec une boîte ouverte : elle ne reste pas par-dessus un autre écran
   ctx.route = ctx.routes.some((r) => r.id === h) ? h : ctx.routes[0].id;
   render({ keepScroll: false });
 }

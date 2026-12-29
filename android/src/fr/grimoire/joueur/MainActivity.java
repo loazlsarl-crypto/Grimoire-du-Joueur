@@ -19,8 +19,12 @@ import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Toast;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -39,7 +43,7 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private ValueCallback<Uri[]> picking; // choix d'un fichier (portrait, import) en cours
-    private byte[] saving;                // contenu en attente de l'emplacement choisi
+    private boolean saving;               // la page affichée attend la réponse d'un enregistrement
 
     @Override
     protected void onCreate(Bundle state) {
@@ -199,28 +203,47 @@ public class MainActivity extends Activity {
         Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
         if (request == PICK_FILE) {
             if (picking != null) picking.onReceiveValue(uri == null ? null : new Uri[] { uri });
+            else if (uri != null) toast("Application relancée par Android : choisissez de nouveau le fichier.");
             picking = null;
         } else if (request == SAVE_FILE) {
-            byte[] bytes = saving;
-            saving = null;
-            if (uri == null) { saved("cancel"); return; }
-            if (bytes == null) { saved("error"); return; }
-            OutputStream out = null;
-            try {
-                out = getContentResolver().openOutputStream(uri);
-                if (out == null) throw new IOException("emplacement inaccessible");
-                out.write(bytes);
-                out.close();
-                out = null;
-                saved("ok");
-            } catch (Exception e) {
-                saved("error");
-            } finally {
-                if (out != null) try { out.close(); } catch (IOException e) { /* déjà signalé */ }
-            }
+            boolean ok = uri != null && export(uri);
+            pending().delete();
+            // application relancée par Android pendant le choix : la page n'attend plus de réponse
+            if (saving) saved(uri == null ? "cancel" : ok ? "ok" : "error");
+            else if (uri != null) toast(ok ? "Fichier enregistré." : "Enregistrement échoué : recommencez l'export.");
+            saving = false;
         } else {
             super.onActivityResult(request, result, data);
         }
+    }
+
+    /** Contenu en attente de l'emplacement choisi : dans un fichier, car Android peut fermer l'application pendant le choix. */
+    private File pending() {
+        return new File(getCacheDir(), "export.tmp");
+    }
+
+    private boolean export(Uri uri) {
+        try (InputStream in = new FileInputStream(pending()); OutputStream out = open(uri)) {
+            if (out == null) return false;
+            byte[] part = new byte[65536];
+            for (int n; (n = in.read(part)) > 0; ) out.write(part, 0, n);
+        } catch (Exception e) {
+            return false;
+        }
+        return true;
+    }
+
+    /** « wt » vide le fichier remplacé : depuis Android 10, « w » peut laisser la fin de l'ancien contenu. */
+    private OutputStream open(Uri uri) throws IOException {
+        try {
+            return getContentResolver().openOutputStream(uri, "wt");
+        } catch (Exception e) { // mode refusé par certains fournisseurs de fichiers
+            return getContentResolver().openOutputStream(uri);
+        }
+    }
+
+    private void toast(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show();
     }
 
     /** Répond à la page (js/core/files.js) : ok, cancel ou error. */
@@ -231,18 +254,20 @@ public class MainActivity extends Activity {
     /** Ce que la page peut demander au téléphone. Seules les pages embarquées sont chargées ici. */
     private class Bridge {
         @JavascriptInterface
-        public void save(final String name, final String mime, final String base64) {
-            final byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+        public void save(final String name, final String mime, final String base64) throws IOException {
+            try (OutputStream out = new FileOutputStream(pending())) { // une erreur ici est signalée à la page
+                out.write(Base64.decode(base64, Base64.DEFAULT));
+            }
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    saving = bytes;
+                    saving = true;
                     Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                             .setType(mime).putExtra(Intent.EXTRA_TITLE, name);
                     try {
                         startActivityForResult(i, SAVE_FILE);
                     } catch (ActivityNotFoundException e) {
-                        saving = null;
+                        saving = false;
                         saved("error");
                     }
                 }

@@ -72,9 +72,12 @@ export function normalizeMap(raw) {
   if (m.rooms && typeof m.rooms === 'object') {
     for (const [k, v] of Object.entries(m.rooms)) if (out.cells[k] && typeof v === 'string' && /^[\w-]{1,40}$/.test(v)) out.rooms[k] = v;
   } else roomsFromFloor(out); // plan d'avant les pièces : chaque zone de sol d'un seul tenant devient une pièce
+  // identifiants uniques : deux éléments de même identifiant (fichier abîmé) n'en feraient plus qu'un au premier déplacement
+  const ids = new Set();
+  const own = (id) => { const v = typeof id === 'string' && id && !ids.has(id) ? id : uid(); ids.add(v); return v; };
   const int = (v) => Number.isInteger(v) && Math.abs(v) <= MAP_LIMIT;
   for (const l of Array.isArray(m.links) ? m.links : []) {
-    if (l && int(l.x0) && int(l.x1) && int(l.y0) && int(l.y1) && (l.x0 !== l.x1 || l.y0 !== l.y1)) out.links.push({ id: typeof l.id === 'string' && l.id ? l.id : uid(), x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1 });
+    if (l && int(l.x0) && int(l.x1) && int(l.y0) && int(l.y1) && (l.x0 !== l.x1 || l.y0 !== l.y1)) out.links.push({ id: own(l.id), x0: l.x0, y0: l.y0, x1: l.x1, y1: l.y1 });
   }
   const seen = new Set();
   for (const t of Array.isArray(m.tokens) ? m.tokens : []) {
@@ -82,7 +85,7 @@ export function normalizeMap(raw) {
     const key = t.x + ',' + t.y;
     if (seen.has(key)) continue;
     seen.add(key);
-    out.tokens.push({ id: typeof t.id === 'string' && t.id ? t.id : uid(), x: t.x, y: t.y, k: t.k, label: typeof t.label === 'string' ? t.label : '', ...(t.k === 'portal' ? { to: typeof t.to === 'string' ? t.to : '' } : {}) });
+    out.tokens.push({ id: own(t.id), x: t.x, y: t.y, k: t.k, label: typeof t.label === 'string' ? t.label : '', ...(t.k === 'portal' ? { to: typeof t.to === 'string' ? t.to : '' } : {}) });
   }
   return out;
 }
@@ -163,15 +166,20 @@ export function cloneMap(m, suffix = ' (copie)') {
 export function pushUndo(stacks, m) {
   const st = (stacks[m.id] ||= []);
   st.push(JSON.stringify({ cells: m.cells, rooms: m.rooms || {}, tokens: m.tokens, links: m.links }));
-  if (st.length > 60) st.shift();
+  // 60 étapes, moins sur un plan immense (chaque instantané y pèse plusieurs mégaoctets)
+  let total = st.reduce((n, s) => n + s.length, 0);
+  while (st.length > 60 || (st.length > 5 && total > 4e7)) total -= st.shift().length;
 }
 // Retire le dernier instantané sans l'appliquer (geste sans effet).
 export function dropUndo(stacks, m) { stacks[m.id]?.pop(); }
-// Restaure le dernier instantané ; false s'il n'y en a pas.
+// Restaure le dernier instantané ; false s'il n'y en a pas. Les descriptions et destinations saisies depuis
+// sont gardées : on annule un tracé, pas un texte.
 export function popUndo(stacks, m) {
   const snap = stacks[m.id]?.pop();
   if (!snap) return false;
+  const now = new Map(m.tokens.map((t) => [t.id, t]));
   Object.assign(m, JSON.parse(snap));
+  for (const t of m.tokens) { const n = now.get(t.id); if (n) { t.label = n.label; if ('to' in n) t.to = n.to; } }
   return true;
 }
 // Annuler ou rétablir : passe d'une pile à l'autre. Toute nouvelle modification vide la pile à rétablir.

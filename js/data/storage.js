@@ -1,5 +1,7 @@
 // Persistance locale : IndexedDB (portraits en Blob), repli localStorage puis mémoire.
 // Aucun envoi réseau.
+import { uid, migrateDatabase } from './model.js';
+import { mergeInto } from './sync.js';
 
 const DB_NAME = 'grimoire-du-joueur';
 const DB_VERSION = 1;
@@ -34,18 +36,61 @@ function tx(db, store, mode, fn) {
 }
 const reqP = (r) => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
+// L'application peut être ouverte dans plusieurs onglets ou fenêtres : chaque enregistrement porte une
+// marque (rev). Si la marque enregistrée n'est pas la nôtre, un autre onglet a écrit entre-temps : on
+// fusionne avec sa version (la plus récente de chaque élément) au lieu de l'écraser.
 class IdbBackend {
-  constructor(db) { this.db = db; this.kind = 'IndexedDB'; }
-  async load() { return tx(this.db, 'state', 'readonly', (s) => reqP(s.get('db'))); }
-  async save(data) { return tx(this.db, 'state', 'readwrite', (s) => { s.put(data, 'db'); }); }
-  async getPortrait(id) { return tx(this.db, 'portraits', 'readonly', (s) => reqP(s.get(id))); }
-  async putPortrait(id, blob) { return tx(this.db, 'portraits', 'readwrite', (s) => { s.put(blob, id); }); }
-  async deletePortrait(id) { return tx(this.db, 'portraits', 'readwrite', (s) => { s.delete(id); }); }
+  constructor(db) {
+    this.db = db; this.kind = 'IndexedDB'; this.rev = undefined;
+    this.onChange = null; // appelé quand un autre onglet vient d'enregistrer
+    try { this.channel = new BroadcastChannel(DB_NAME); this.channel.onmessage = () => this.onChange?.(); } catch { /* non disponible */ }
+  }
+  // connexion fermée par le navigateur (longue mise en veille) : rouverte une fois
+  async run(store, mode, fn) {
+    try { return await tx(this.db, store, mode, fn); } catch (e) {
+      if (e?.name !== 'InvalidStateError' && e?.name !== 'UnknownError') throw e;
+      this.db = await openIdb();
+      return tx(this.db, store, mode, fn);
+    }
+  }
+  async load() {
+    return this.run('state', 'readonly', (s) => { reqP(s.get('rev')).then((rev) => { this.rev = rev; }); return reqP(s.get('db')); });
+  }
+  // leaving : la page se ferme ; on écrit sans relire la marque, la réponse arriverait trop tard (les autres
+  // onglets ont déjà transmis leurs modifications). commit() : validé tout de suite, pour la même raison.
+  async save(data, { leaving = false } = {}) {
+    const rev = uid();
+    await this.run('state', 'readwrite', (s) => {
+      const write = () => { s.put(data, 'db'); s.put(rev, 'rev'); s.transaction.commit?.(); };
+      if (leaving) { write(); return; }
+      s.get('rev').onsuccess = (e) => {
+        if (e.target.result === this.rev) write();
+        else s.get('db').onsuccess = (e2) => { if (e2.target.result) mergeInto(data, e2.target.result, { sameDevice: true }); write(); };
+      };
+    });
+    this.rev = rev;
+    this.channel?.postMessage(rev);
+  }
+  // intègre à « data » ce qu'un autre onglet a enregistré ; false si rien de nouveau
+  async pull(data) {
+    const [rev, stored] = await this.run('state', 'readonly', (s) => Promise.all([reqP(s.get('rev')), reqP(s.get('db'))]));
+    if (rev === this.rev || !stored) return false;
+    mergeInto(data, stored, { sameDevice: true });
+    data.settings = stored.settings; data.lastBackupAt = stored.lastBackupAt;
+    this.rev = rev;
+    return true;
+  }
+  async getPortrait(id) { return this.run('portraits', 'readonly', (s) => reqP(s.get(id))); }
+  async putPortrait(id, blob) { return this.run('portraits', 'readwrite', (s) => { s.put(blob, id); }); }
+  async deletePortrait(id) { return this.run('portraits', 'readwrite', (s) => { s.delete(id); }); }
 }
 
 class LsBackend {
   constructor() { this.kind = 'localStorage'; }
-  async load() { const t = localStorage.getItem(LS_KEY); return t ? JSON.parse(t) : null; }
+  async load() {
+    const t = localStorage.getItem(LS_KEY);
+    try { return t ? JSON.parse(t) : null; } catch (e) { localStorage.setItem(LS_KEY + ':illisible', t); throw e; } // copie gardée avant toute réécriture
+  }
   async save(data) { localStorage.setItem(LS_KEY, JSON.stringify(data)); }
   async getPortrait(id) { const d = localStorage.getItem(LS_PORTRAIT + id); return d ? dataUrlToBlob(d) : null; }
   async putPortrait(id, blob) { localStorage.setItem(LS_PORTRAIT + id, await blobToDataUrl(blob)); }
@@ -61,12 +106,31 @@ class MemoryBackend {
   async deletePortrait(id) { this.p.delete(id); }
 }
 
+// Séance passée sur le repli localStorage (IndexedDB indisponible ce jour-là) : ce qui y a été saisi
+// rejoint la base principale, puis le repli est vidé. Une fiche vierge jamais touchée est laissée de côté.
+async function recoverFallback(idb) {
+  try {
+    const ls = new LsBackend(), raw = await ls.load();
+    if (!raw) return;
+    const old = migrateDatabase(raw), db = migrateDatabase(await idb.load());
+    old.characters = old.characters.filter((c) => c.identity.name || c.updatedAt !== c.createdAt);
+    for (const c of old.characters) {
+      const id = c.identity.portraitId, b = id && await ls.getPortrait(id);
+      if (b) await idb.putPortrait(id, b);
+    }
+    mergeInto(db, old, { sameDevice: true });
+    await idb.save(db);
+    localStorage.removeItem(LS_KEY);
+  } catch (e) { console.warn('Repli localStorage non repris', e); }
+}
+
 export async function openStorage() {
   try {
     if (globalThis.indexedDB) {
       const db = await openIdb();
       const b = new IdbBackend(db);
       await b.load(); // vérifie l'accès réel
+      await recoverFallback(b);
       return b;
     }
   } catch (e) { console.warn('IndexedDB indisponible', e); }

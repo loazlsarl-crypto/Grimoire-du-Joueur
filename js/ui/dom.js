@@ -27,7 +27,7 @@ export function field(path, value, o = {}) {
   } else if (kind === 'num') {
     const min = o.min !== undefined ? ` data-min="${o.min}"` : '';
     const mode = o.min !== undefined && o.min >= 0 ? 'numeric' : 'text';
-    ctl = `<input type="text" inputmode="${mode}" pattern="[-+]?[0-9]*[.,]?[0-9]*" autocomplete="off" ${common}${min}${o.dec ? ' data-dec="1"' : ''} value="${esc(value)}">`;
+    ctl = `<input type="text" inputmode="${mode}" pattern="[\\-+]?[0-9]*[.,]?[0-9]*" autocomplete="off" ${common}${min}${o.dec ? ' data-dec="1"' : ''} value="${esc(value)}">`;
   } else if (kind === 'date') {
     ctl = `<input type="date" ${common} value="${esc(value)}">`;
   } else {

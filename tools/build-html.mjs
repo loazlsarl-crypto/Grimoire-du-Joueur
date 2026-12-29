@@ -15,6 +15,7 @@ const svg = 'data:image/svg+xml;base64,' + Buffer.from(read('icons/icon.svg')).t
 let html = read('index.html')
   .replace(/<link rel="manifest"[^>]*>\n/, '')
   .replace(/<link rel="apple-touch-icon"[^>]*>\n/, '')
+  .replace(/<!-- seuls les scripts[^\n]*\n<meta http-equiv="Content-Security-Policy"[^>]*>\n/, '') // ici, script et images sont dans la page
   .replace(/<meta name="claude:search"[^>]*>\n/, '')
   .replace(/icons\/icon\.svg/g, svg);
 const parts = html.split('<link rel="stylesheet" href="styles.css">');

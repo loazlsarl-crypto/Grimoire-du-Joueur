@@ -8,11 +8,11 @@ export const actions = {
     const label = k.toUpperCase();
     const n = await askNumber(dir > 0 ? `Ajouter des ${label}` : `Retirer des ${label}`, { label: 'Montant', min: 1 });
     if (!n) return;
-    const cur = Number(c.inventory.purse[k] ?? 0);
+    const from = c.inventory.purse[k]; const cur = Number(from ?? 0);
     if (dir < 0 && n > cur) { toast(`Impossible : seulement ${cur} ${label} dans la bourse.`); return; }
     const delta = dir * n;
     c.inventory.purse[k] = cur + delta;
-    ctx.addHistory(c, 'money', `${delta > 0 ? '+' : '−'}${n} ${label} (bourse : ${cur + delta})`, [{ path: `inventory.purse.${k}`, delta }]);
+    ctx.addHistory(c, 'money', `${delta > 0 ? '+' : '−'}${n} ${label} (bourse : ${cur + delta})`, [{ path: `inventory.purse.${k}`, delta, from, to: cur + delta }]);
     ctx.touch(c); ctx.render();
   },
 

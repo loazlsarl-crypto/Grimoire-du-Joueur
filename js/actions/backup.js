@@ -1,5 +1,5 @@
 // Sauvegardes : export et import JSON, impression, réglages de la table.
-import { buildExport, parseImport, cloneCharacter, classLabel, nowIso, localDate } from '../data/model.js';
+import { buildExport, parseImport, cloneCharacter, classLabel, nowIso, nextStamp, localDate } from '../data/model.js';
 import { blobToDataUrl, dataUrlToBlob } from '../data/storage.js';
 import { normalizeMap, cloneMap } from '../data/maps.js';
 import { parseNum } from '../rules/calc.js';
@@ -46,11 +46,19 @@ function previewImport(ctx, text) {
   </div>`;
 }
 
+// Version choisie explicitement par le joueur (remplacement, ou retour d'un élément supprimé) : elle devient
+// la plus récente, sinon la synchronisation la remplacerait ou la supprimerait de nouveau.
+function makeNewest(db, x, replaced) {
+  if (replaced) x.updatedAt = nextStamp(replaced.updatedAt);
+  else if (db.deleted[x.id] >= x.updatedAt) x.updatedAt = nextStamp(db.deleted[x.id]);
+}
+
 // Plans du fichier : ajoutés ; remplacés seulement en mode « remplacer » ou si plus récents.
 function importMaps(db, maps, mode) {
   for (const raw of maps || []) {
     const im = normalizeMap(raw);
     const i = db.maps.findIndex((x) => x.id === im.id);
+    makeNewest(db, im, mode === 'replace' && db.maps[i]);
     if (mode === 'duplicate') db.maps.push(i >= 0 ? cloneMap(im, ' (import)') : im);
     else if (i < 0) db.maps.push(im);
     else if (mode === 'replace' || im.updatedAt > db.maps[i].updatedAt) db.maps[i] = im;
@@ -92,25 +100,28 @@ export const actions = {
     const msg = `${plan.add.length} ajout(s), ${plan.replace.length} remplacement(s), ${plan.skip.length} ignoré(s)${res.maps?.length ? `, ${res.maps.length} plan(s) dans le fichier` : ''}.`;
     if (!(await confirmDialog('Confirmer l’import', msg + (plan.replace.length ? ' Les personnages remplacés seront écrasés.' : ''), { ok: 'Importer', danger: plan.replace.length > 0 }))) return;
     // portraits : stockés sous un nouvel identifiant pour ne jamais partager un blob par erreur
-    const storePortrait = async (c) => {
+    // (un portrait illisible ou sans place n'interrompt pas l'import ; absent du fichier, celui d'ici est gardé)
+    let lost = 0;
+    const storePortrait = async (c, old = null) => {
       const pid = c.identity.portraitId;
       const data = pid && res.portraits[pid];
-      if (data) c.identity.portraitId = await ctx.portraits.put(dataUrlToBlob(data));
-      else if (pid && !ctx.portraits.has(pid)) c.identity.portraitId = null;
+      if (pid && !ctx.portraits.has(pid)) c.identity.portraitId = old;
+      if (data) try { c.identity.portraitId = await ctx.portraits.put(dataUrlToBlob(data)); } catch (e) { console.warn(e); lost++; }
     };
     importMaps(db, res.maps, mode);
-    for (const c of plan.add) { await storePortrait(c); db.characters.push(c); }
+    for (const c of plan.add) { await storePortrait(c); makeNewest(db, c); db.characters.push(c); }
     for (const c of plan.replace) {
-      const i = db.characters.findIndex((x) => x.id === c.id);
-      const old = db.characters[i].identity.portraitId;
-      await storePortrait(c);
-      db.characters[i] = c;
+      const old = db.characters.find((x) => x.id === c.id)?.identity.portraitId;
+      await storePortrait(c, old);
+      const i = db.characters.findIndex((x) => x.id === c.id); // la synchronisation a pu changer la liste entre-temps
+      makeNewest(db, c, mode === 'replace' && db.characters[i]);
+      if (i < 0) db.characters.push(c); else db.characters[i] = c;
       await ctx.portraits.dropIfUnused(old);
     }
     if (!db.activeCharacterId && db.characters.length) db.activeCharacterId = db.characters[0].id;
     ctx.ui.pendingImport = null;
     ctx.save(); ctx.render();
-    toast('Import terminé : ' + msg);
+    toast(`Import terminé : ${msg}${lost ? ` ${lost} portrait(s) non enregistré(s).` : ''}`);
   },
 
   print(b, ctx) {

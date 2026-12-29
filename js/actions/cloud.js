@@ -6,7 +6,7 @@ const val = (id) => document.getElementById(id)?.value.trim() || '';
 // Exécute une opération du compte en affichant l'erreur éventuelle sous le formulaire.
 async function run(ctx, fn) {
   const cloud = ctx.cloud;
-  if (cloud.busy) return;
+  if (cloud.busy) { toast('Synchronisation en cours : réessayez dans un instant.'); return; }
   try { await fn(cloud); } catch (e) { cloud.message = e.message; cloud.state = cloud.connected ? 'err' : 'out'; }
   ctx.render();
 }

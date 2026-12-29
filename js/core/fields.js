@@ -29,9 +29,9 @@ function showError(el, msg) {
   err.textContent = msg + ' : valeur non enregistrée.';
 }
 
-function restoreFocus(id) {
+function restoreFocus(id, caret) {
   const el = document.getElementById(id);
-  if (el) { el.focus(); if (el.setSelectionRange && el.type === 'text') { const n = el.value.length; el.setSelectionRange(n, n); } }
+  if (el) { el.focus(); if (el.setSelectionRange && el.type === 'text') el.setSelectionRange(caret, caret); }
 }
 
 async function changeClass(c, el, value) {
@@ -41,7 +41,7 @@ async function changeClass(c, el, value) {
   if (!ok) { el.value = prev; return; }
   c.identity.cls = value;
   ctx.addHistory(c, 'class', `Classe : ${classLabel(prev)} → ${classLabel(value)}`);
-  ctx.touch(c); ctx.renderNav();
+  ctx.touch(c); ctx.renderNav(); ctx.refresh();
 }
 
 export async function onFieldChange(el, evType) {
@@ -56,6 +56,8 @@ export async function onFieldChange(el, evType) {
   if (!r.ok) return;
 
   if (path === 'identity.cls') { if (evType === 'change') await changeClass(c, el, r.value); return; }
+  // nombre entier : les décimales ne sont pas gardées, le champ montre ce qui est enregistré
+  if (evType === 'change' && el.dataset.kind === 'num' && !el.dataset.dec && /[.,]/.test(el.value)) el.value = String(r.value);
   if (getPath(c, path) === r.value) return; // aucun changement réel
   try { setPath(c, path, r.value); } catch (e) { console.error(e); return; }
   ctx.touch(c);
@@ -63,7 +65,11 @@ export async function onFieldChange(el, evType) {
   root.querySelectorAll(`[data-path="${CSS.escape(path)}"]`).forEach((x) => { if (x !== el && x.type !== 'checkbox') x.value = el.value; });
   if (path === 'identity.name') ctx.renderNav();
   const discrete = el.dataset.kind === 'select' || el.dataset.kind === 'check';
-  if (discrete && RERENDER.test(path)) { ctx.render(); return; }
-  if (RERENDER_KEEP_FOCUS.test(path)) { ctx.render(); restoreFocus(el.id); return; }
+  if ((discrete && RERENDER.test(path)) || RERENDER_KEEP_FOCUS.test(path)) {
+    const focused = document.activeElement === el, caret = el.selectionStart;
+    ctx.render();
+    if (focused) restoreFocus(el.id, caret);
+    return;
+  }
   ctx.refresh();
 }

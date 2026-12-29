@@ -70,6 +70,6 @@ export function start() {
   }, true);
 
   window.addEventListener('hashchange', onHash);
-  window.addEventListener('pagehide', () => ctx.flush());
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ctx.flush(); });
+  window.addEventListener('pagehide', () => ctx.flush(true));
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') ctx.flush(true); });
 }

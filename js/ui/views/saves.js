@@ -90,7 +90,7 @@ export function render(c, ctx) {
       <li><b>Champs calculés</b> : la valeur auto s’affiche avec son détail ; saisissez une valeur dans le petit champ « auto » pour la corriger à la main.</li>
       <li><b>Champ vide ≠ 0</b> : un champ laissé vide n’est pas compté comme zéro.</li>
       <li><b>Changer d’appareil</b> : connectez-vous à la sauvegarde en ligne sur les deux appareils, ou exportez le groupe puis importez le fichier sur l’autre appareil.</li>
-      <li>Les valeurs suivent les règles de votre MJ : l’application ne contient aucune table officielle.</li>
+      <li>Les valeurs suivent les règles de votre MJ : les tableaux d’armes et les listes de sorts pré-remplissent des lignes que vous pouvez corriger.</li>
     </ul>
   </section>`;
 }

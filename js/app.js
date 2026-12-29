@@ -59,8 +59,9 @@ window.__grimoire = ctx; // accès pour les tests automatisés
 async function boot() {
   try {
     ctx.storage = await openStorage();
-    let raw = null;
-    try { raw = await ctx.storage.load(); } catch (e) { console.error(e); ctx.setStatus('err', 'Erreur de lecture'); }
+    let raw;
+    // lecture impossible : on s'arrête là, une fiche vierge remplacerait les données enregistrées
+    try { raw = await ctx.storage.load(); } catch (e) { ctx.setStatus('err', 'Erreur de lecture'); throw new Error(`lecture des données impossible (${e.message}). Rien n’a été effacé : fermez puis rouvrez l’application.`); }
     ctx.db = raw ? migrateDatabase(raw) : newDatabase();
     ctx.db.maps = ctx.db.maps.map(normalizeMap);
     let first = false;
@@ -73,6 +74,8 @@ async function boot() {
     }
     try { ctx.ui.mapId = sessionStorage.getItem('grimoire-plan'); } catch { /* cadre sans stockage */ }
     await portraits.load();
+    // autre onglet ou fenêtre : ses modifications arrivent ici, au lieu de se faire écraser
+    ctx.storage.onChange = async () => { if (await ctx.storage.pull(ctx.db)) { await portraits.load(); ctx.render(); } };
     ctx.setStatus('ok', ctx.storage.kind.startsWith('mémoire') ? 'Non persistant' : 'Enregistré');
     captureRedirect(); // retour d'un lien de confirmation ou de mot de passe reçu par e-mail
     if (first && !location.hash) location.replace('#fiche');
@@ -91,7 +94,9 @@ async function boot() {
     navigator.serviceWorker.addEventListener('controllerchange', async () => {
       if (!hadController || reloading) return;
       reloading = true;
-      try { await ctx.flush(); } catch { /* rien à enregistrer */ }
+      await ctx.flush();
+      // enregistrement impossible : recharger perdrait la saisie ; la nouvelle version servira au prochain lancement
+      if (document.getElementById('save-status').dataset.state === 'err') { reloading = false; return; }
       location.reload();
     });
     navigator.serviceWorker.register('service-worker.js').then((reg) => {

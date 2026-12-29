@@ -281,9 +281,9 @@ test('architecture : dépendances entre couches et contrat des écrans', () => {
 
 test('service worker : la liste hors ligne correspond aux fichiers de l’application', () => {
   const sw = readFileSync(ROOT + 'service-worker.js', 'utf8');
-  const listed = [...sw.matchAll(/'\.\/(js\/[^']+)'/g)].map((m) => m[1]).sort();
-  const actual = walk(ROOT + 'js').map((f) => f.replace(ROOT, '')).sort();
-  assert.deepEqual(listed, actual);
+  const listed = [...sw.split('];')[0].matchAll(/'\.\/([^']+)'/g)].map((m) => m[1]).sort();
+  const actual = ['js', 'fonts', 'icons', 'textures'].flatMap((d) => walk(ROOT + d)).map((f) => f.replace(ROOT, '')).filter((f) => !f.endsWith('.txt'));
+  assert.deepEqual(listed, [...actual, 'index.html', 'styles.css', 'manifest.webmanifest'].sort());
 });
 
 import { shapeCells, applyShape, shapeSize, TERRAIN_IDS, SYMBOL_IDS as SYM_IDS, SHAPE_IDS } from '../js/data/maps.js';
@@ -412,8 +412,8 @@ test('plans : un ancien plan reçoit ses pièces, une salle tracée à côté ga
   assert.equal(normalizeMap(old).rooms['5,0'], old.rooms['5,0'], 'pièces conservées ensuite, sans nouvelle répartition');
 });
 
-import { mergeDatabases, sameData, cloudPayload } from '../js/data/sync.js';
-import { markDeleted } from '../js/data/model.js';
+import { mergeDatabases, sameData, cloudPayload, readRemote } from '../js/data/sync.js';
+import { markDeleted, nextStamp } from '../js/data/model.js';
 
 test('sauvegarde en ligne : fusion par date de modification, suppressions respectées', () => {
   const a = newDatabase(), b = newDatabase();
@@ -453,6 +453,39 @@ test('plans : deux salles fusionnées d’un ancien plan se séparent en retraç
 
 import { damageDice } from '../js/rules/calc.js';
 
+test('sauvegarde en ligne : clés rangées autrement par le serveur, portrait propre à l’appareil, horloge en retard', () => {
+  const reorder = (v) => (Array.isArray(v) ? v.map(reorder) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).reverse().map((k) => [k, reorder(v[k])])) : v); // comme une colonne jsonb
+  const a = newDatabase(); a.characters = [newCharacter({ name: 'Nyx' })]; a.characters[0].identity.portraitId = 'photo-a';
+  assert.ok(sameData(a, readRemote(reorder(structuredClone(cloudPayload(a))))), 'même contenu malgré l’ordre des clés');
+  const b = structuredClone(a), nyx = b.characters[0];
+  nyx.updatedAt = nextStamp(nyx.updatedAt); nyx.identity.name = 'Nyx II'; nyx.identity.portraitId = 'photo-b';
+  const got = mergeDatabases(a, cloudPayload(b)).characters[0].identity;
+  assert.deepEqual([got.name, got.portraitId], ['Nyx II', 'photo-a'], 'fiche reçue, portrait d’ici gardé');
+  assert.equal(mergeDatabases(a, b, { sameDevice: true }).characters[0].identity.portraitId, 'photo-b', 'autre onglet : même portrait');
+  // horloge en retard : la modification et la suppression restent plus récentes que ce qu'elles remplacent
+  assert.ok(nextStamp('2099-01-01T00:00:00.000Z') > '2099-01-01T00:00:00.000Z');
+  markDeleted(a, 'x', '2099-01-01T00:00:00.000Z'); assert.ok(a.deleted.x > '2099-01-01T00:00:00.000Z');
+});
+
+test('import : fichier abîmé ou hostile remis au format attendu, rien ne se perd entre deux fiches de même identifiant', () => {
+  const file = (c) => JSON.stringify({ app: 'grimoire-du-joueur', schemaVersion: 1, characters: [].concat(c) });
+  const c = newCharacter({ name: 'A' }), html = '"><img src=x onerror=alert(1)>';
+  c.journal = null; c.combat.ac = 5; c.updatedAt = 'zzz'; c.talents.chance.ranks = html; c.combat.tacoBase = '18,5'; c.identity.campaign = 12; c.languages = [{ id: 'l' }];
+  const r = parseImport(file(c)).characters[0];
+  assert.deepEqual([r.journal.notes, r.combat.ac.armor, r.talents.chance.ranks, r.combat.tacoBase, r.identity.campaign, r.languages[0].name], [[], null, null, 18.5, '12', '']);
+  assert.equal(r.updatedAt, r.createdAt, 'date illisible remplacée');
+  const twin = structuredClone(newCharacter({ name: 'B' })); twin.id = c.id;
+  assert.equal(new Set(parseImport(file([newCharacter(), c, twin])).characters.map((x) => x.id)).size, 3);
+  assert.throws(() => setPath(newCharacter(), 'constructor.prototype.x', 1));
+});
+
+test('duplication : l’historique de la copie reste annulable', () => {
+  const c = newCharacter(); c.combat.weapons.push({ id: 'w1', name: 'Arc', ammo: 4 });
+  c.history.push({ id: 'h1', changes: [{ path: 'combat.weapons.@w1.ammo', delta: -1 }] });
+  const copy = cloneCharacter(c);
+  assert.equal(getPath(copy, copy.history[0].changes[0].path), 4);
+});
+
 test('armes : dés de dégâts lus depuis le livre ou en notation de dés', () => {
   assert.deepEqual(damageDice('1-8'), { count: 1, sides: 8, mod: 0 }, 'cimeterre : D8');
   assert.deepEqual(damageDice('1-12'), { count: 1, sides: 12, mod: 0 });
@@ -463,9 +496,13 @@ test('armes : dés de dégâts lus depuis le livre ou en notation de dés', () =
   assert.deepEqual(damageDice(' d4 '), { count: 1, sides: 4, mod: 0 });
   assert.deepEqual(damageDice('1-3'), { count: 1, sides: 3, mod: 0 });
   assert.deepEqual(damageDice('3-9'), { count: 3, sides: 3, mod: 0 });
+  assert.deepEqual(damageDice('3-6'), { count: 1, sides: 4, mod: 2 }, 'pas 3d2');
+  assert.deepEqual(damageDice('2-4'), { count: 2, sides: 2, mod: 0 });
+  assert.deepEqual(damageDice('1-8+1'), { count: 1, sides: 8, mod: 1 }, 'bonus écrit après l’intervalle');
   assert.deepEqual(damageDice('1'), { count: 0, sides: 0, mod: 1 }, 'dégât fixe');
   assert.deepEqual(damageDice('1d6+1 (feu)'), { count: 1, sides: 6, mod: 1 }, 'texte autour des dés');
   assert.deepEqual(damageDice('1-8 / 1-12'), { count: 1, sides: 8, mod: 0 }, 'premier jet reconnu');
+  assert.deepEqual(damageDice('1d8 + 1d6'), { count: 1, sides: 8, mod: 0 }, 'le second jet n’est pas pris pour un bonus');
   assert.deepEqual(damageDice('D8'), { count: 1, sides: 8, mod: 0 });
   for (const bad of ['', null, '-', '1-1', '1-7', 'spécial', '1d7', '0-4']) assert.equal(damageDice(bad), null, String(bad));
   const melee = WEAPON_GROUPS[0].items, cim = melee.find((w) => w.name === 'Cimeterre');
@@ -652,4 +689,151 @@ test('grimoire : sorts encore à lancer, par niveau', () => {
     { spellId: 'a', quantityPrepared: 2, quantityCast: 1 }, { spellId: 'b', quantityPrepared: 1, quantityCast: 0 }, { spellId: 'c', quantityPrepared: 1, quantityCast: 0 }, { spellId: 'b', quantityPrepared: 1, quantityCast: 1 }] };
   assert.deepEqual(readySpells([m]), { left: 3, prepared: 5, levels: [[1, 1], [2, 1]] });
   assert.deepEqual(readySpells([]), { left: 0, prepared: 0, levels: [] });
+});
+
+test('annulation : valeur exacte d’avant (vide compris), PV dans leurs limites, jamais de quantité négative', async () => {
+  const { ctx } = await import('../js/core/context.js');
+  const el = { dataset: {}, querySelector: () => null };
+  globalThis.document = { getElementById: () => el }; // notification affichée en cas de refus
+  try {
+    ctx.db = newDatabase();
+    const c = newCharacter();
+    const act = (path, delta, from, to) => { setPath(c, path, to); return ctx.addHistory(c, 'x', 'x', [{ path, delta, from, to }]); };
+    assert.ok(ctx.undoEntry(c, act('inventory.purse.po', 10, null, 10))); assert.equal(c.inventory.purse.po, null, 'vide ≠ 0');
+    const gain = act('inventory.purse.po', 10, null, 10); act('inventory.purse.po', -8, 10, 2);
+    assert.equal(ctx.undoEntry(c, gain), false, 'argent déjà dépensé'); assert.equal(c.inventory.purse.po, 2);
+    c.combat.hpMax = 20;
+    const hit = act('combat.hpCur', -5, 20, 15); act('combat.hpCur', 5, 15, 20);
+    assert.ok(ctx.undoEntry(c, hit)); assert.equal(c.combat.hpCur, 20, 'pas au-dessus du maximum');
+    const heal = act('combat.hpCur', 5, 5, 10); act('combat.hpCur', -8, 10, 2);
+    assert.ok(ctx.undoEntry(c, heal)); assert.equal(c.combat.hpCur, 0, 'PV négatifs non autorisés');
+    c.combat.hpCur = 18; assert.ok(ctx.undoEntry(c, ctx.addHistory(c, 'hp', 'x', [{ path: 'combat.hpCur', delta: -4 }])), 'ancien historique sans from/to');
+    assert.equal(c.combat.hpCur, 20);
+  } finally { delete globalThis.document; ctx.db = null; }
+});
+
+import { MAP_LIMIT } from '../js/data/maps.js';
+
+test('plans : annuler un tracé garde les descriptions saisies depuis, copier aussi', () => {
+  const m = newMap(); const stacks = {};
+  applyShape(m, 'room', 0, 0, 4, 3); const note = placeToken(m, 1, 1, 'note'); const portal = placeToken(m, 2, 1, 'portal');
+  pushUndo(stacks, m); applyShape(m, 'room', 6, 0, 8, 2);
+  const sel = selectAt(m, 0, 0);
+  note.label = 'Statue piégée'; portal.to = 'cave';
+  const copy = structuredClone(m); applySelection(copy, copySelection(sel, m));
+  assert.equal(copy.tokens.filter((t) => t.label === 'Statue piégée' || t.to === 'cave').length, 4, 'copie à jour');
+  popUndo(stacks, m);
+  assert.equal(Object.keys(m.cells).length, 20); assert.equal(m.tokens[0].label, 'Statue piégée'); assert.equal(m.tokens[1].to, 'cave');
+});
+
+test('plans : rien ne sort des limites, identifiants en double séparés, pile d’annulation bornée', () => {
+  const m = newMap(); applyShape(m, 'room', 0, MAP_LIMIT, 9, MAP_LIMIT);
+  assert.equal(rotateSelection(selectAt(m, 0, MAP_LIMIT)), null, 'tourner ferait perdre des cases');
+  const n = normalizeMap({ cells: { '0,0': 'floor', '1,0': 'floor' }, rooms: { '0,0': 'a', '1,0': 'a' }, tokens: [{ id: 't', x: 0, y: 0, k: 'door' }, { id: 't', x: 1, y: 0, k: 'bed' }] });
+  n.cells['2,0'] = 'floor'; n.rooms['2,0'] = 'a'; applySelection(n, moveSelection(selectAt(n, 2, 0), 1, 0)); assert.equal(n.tokens.length, 2);
+  const big = newMap(); applyShape(big, 'room', 0, 0, 299, 299); const stacks = {};
+  for (let i = 0; i < 12; i++) pushUndo(stacks, big);
+  assert.ok(stacks[big.id].length >= 5 && stacks[big.id].reduce((t, x) => t + x.length, 0) <= 4.5e7);
+});
+
+import vm from 'node:vm';
+test('service worker : hors ligne d’abord, anciennes versions effacées, caches des autres sites gardés', async () => {
+  const on = {}, stores = new Map([['grimoire-v0.9.0', new Map()], ['autre-site', new Map()]]);
+  const caches = {
+    open: async (k) => { if (!stores.has(k)) stores.set(k, new Map()); const c = stores.get(k); return { addAll: async (l) => l.forEach((r) => c.set(r.url, 'cache:' + r.url)), put: async () => {} }; },
+    keys: async () => [...stores.keys()], delete: async (k) => stores.delete(k),
+    match: async (r) => { for (const c of stores.values()) if (c.has(r.url ?? r)) return c.get(r.url ?? r); },
+  };
+  const self = { addEventListener: (n, f) => { on[n] = f; }, skipWaiting: async () => {}, clients: { claim: async () => {} } };
+  vm.runInNewContext(readFileSync(ROOT + 'service-worker.js', 'utf8'), { self, caches, URL, location: { origin: 'https://x.test' }, Request: function (url) { this.url = url; }, Response: { error: () => 'erreur' }, fetch: async () => { throw new Error('hors ligne'); } });
+  const fire = async (n, e = {}) => { let p; on[n]({ ...e, waitUntil: (x) => { p = x; }, respondWith: (x) => { p = x; } }); return p; };
+  await fire('install'); await fire('activate');
+  assert.equal(stores.size, 2); assert.ok(stores.has('autre-site') && !stores.has('grimoire-v0.9.0'));
+  const get = (url, mode = 'cors') => fire('fetch', { request: { url, mode, method: 'GET' } });
+  stores.get('autre-site').set('https://x.test/js/app.js', 'du cache');
+  assert.equal(await get('https://x.test/js/app.js'), 'du cache');
+  assert.equal(await get('https://x.test/inconnu', 'navigate'), 'cache:./index.html');
+  assert.equal(await get('https://ailleurs.test/'), undefined, 'autre domaine : réseau, sans passer par le cache');
+});
+
+import { acRear, weaponHit, weaponDmg } from '../js/rules/calc.js';
+test('calculs : cas limites qui ne doivent pas changer', () => {
+  assert.equal(acTotal({ ac: { shield: -1 } }).value, 9, 'sans armure : 10');
+  assert.equal(acRear({ ac: { armor: 5, shield: -1, dex: -2, magic: -1 } }).value, 4, 'de dos : ni bouclier ni dextérité');
+  assert.equal(weaponHit({ hitStr: 1, hitMagic: 2, hitBonus: null }).value, 3); assert.equal(weaponDmg({ dmgStr: 1, dmgMagic: 2 }).value, 3);
+  assert.equal(inventoryLoad({ items: [{ qty: 1, unitWeight: 5, worn: true }, { qty: 1, unitWeight: 5 }], maxLoad: 7 }).over, false, 'objets rangés non comptés');
+  assert.equal(applyHp({ hpMax: 10, hpCur: 14 }, 'heal', 1).after, 14, 'un soin ne fait pas baisser les PV');
+  assert.equal(applyHp({ hpMax: 10, hpCur: -4 }, 'damage', 1).after, -4, 'des dégâts ne font pas remonter les PV');
+  assert.equal(slotSummary({ slots: [{ base: 2, bonus: 1 }], spells: [], preparations: [] }, 1).total, 3);
+  assert.equal(wouldExceedSlots({ slots: [{ base: 1 }], spells: [{ id: 's', level: null }], preparations: [] }, 's'), false);
+});
+
+test('import : version plus récente refusée, portrait douteux ignoré, identifiants en double corrigés', () => {
+  const c = newCharacter({ name: 'Aldra' }), good = 'data:image/png;base64,AAAA';
+  const row = ROW_FACTORIES['inventory.items'](); c.inventory.items.push(row, structuredClone(row));
+  const file = (o) => JSON.stringify({ ...buildExport([c], { portraits: { a: good, b: 'data:text/html;base64,AAAA', c: good + '"><img>' } }), ...o });
+  assert.match(parseImport(file({ schemaVersion: 99 })).errors.join(), /plus récente/);
+  const r = parseImport(file());
+  assert.deepEqual(r.portraits, { a: good });
+  assert.equal(new Set(r.characters[0].inventory.items.map((x) => x.id)).size, 2);
+  const m = ROW_FACTORIES['classData.warrior.masteries'](), w = ROW_FACTORIES['combat.weapons'](); w.masteryId = m.id;
+  c.classData.warrior.masteries.push(m); c.combat.weapons.push(w);
+  const d = cloneCharacter(c); assert.equal(d.combat.weapons[0].masteryId, d.classData.warrior.masteries[0].id, 'copie : maîtrise liée');
+});
+
+test('sauvegarde en ligne : une copie en ligne plus ancienne n’écrase rien, la suppression la plus récente compte', () => {
+  const a = newDatabase(), c = newCharacter({ name: 'Récent' }); c.updatedAt = '2026-02-02T00:00:00.000Z'; a.characters = [c];
+  const old = structuredClone(a); old.characters[0].identity.name = 'Ancien'; old.characters[0].updatedAt = '2026-01-01T00:00:00.000Z';
+  assert.equal(mergeDatabases(a, cloudPayload(old)).characters[0].identity.name, 'Récent');
+  a.deleted.x = '2026-03-01'; old.deleted.x = '2026-01-01';
+  assert.equal(mergeDatabases(a, cloudPayload(old)).deleted.x, '2026-03-01');
+});
+
+test('sécurité : un personnage importé piégé reste du texte sur tous les écrans et à l’impression', async () => {
+  const bad = '"\'><img src=x onerror=alert(1)>';
+  const trap = (o) => { for (const k of Object.keys(o)) if (o[k] && typeof o[k] === 'object') trap(o[k]); else if (k !== 'cls') o[k] = bad; };
+  const views = await Promise.all(readdirSync(ROOT + 'js/ui/views').map((f) => import('../js/ui/views/' + f)));
+  for (const k of CLASSES) {
+    const c = newCharacter({ cls: k.id });
+    for (const p of Object.keys(ROW_FACTORIES)) getPath(c, p).push(ROW_FACTORIES[p]());
+    for (const p of ['mage', 'cleric']) c.classData[p].preparations.push({ id: '', spellId: '', quantityPrepared: 1, quantityCast: 0 });
+    c.history.push({ id: '', at: '', label: '' });
+    trap(c);
+    const map = newMap(); applyShape(map, 'room', 0, 0, 4, 4); for (const [x, t] of ['note', 'portal'].entries()) placeToken(map, x, 0, t);
+    map.name = map.notes = map.id = bad; for (const t of map.tokens) t.id = t.label = t.to = bad;
+    const r = normalizeCharacter(c), db = { ...newDatabase(), characters: [r], maps: [normalizeMap(map)], activeCharacterId: r.id };
+    const ctx = { db, c: r, ui: { secState: {}, mark: {}, lastPage: {} }, portraitUrl: () => null, portraits: { url: () => null }, cloud: { configured: true, connected: true, state: 'err', message: bad, email: bad } };
+    for (const v of views) assert.ok(!v.render(r, ctx).includes('<img src=x'), `${k.id} : ${v.title}`);
+    assert.ok(!buildPrint('sheet', r).includes('<img src=x'), `${k.id} : impression`);
+  }
+});
+
+test('sécurité : seuls les scripts de l’application sont autorisés dans la page', () => {
+  const html = readFileSync(ROOT + 'index.html', 'utf8');
+  assert.match(html, /Content-Security-Policy" content="[^"]*script-src 'self';/);
+  assert.ok(!/<script(?![^>]*\ssrc=)|\son\w+=/.test(html), 'pas de script dans la page elle-même');
+});
+
+import { ROW_FACTORIES as FACT, getPath as at } from '../js/data/model.js';
+test('impression : chaque valeur saisie de la fiche figure sur la feuille', () => {
+  const uses = { warrior: ['warrior'], paladin: ['paladin', 'warrior', 'cleric'], ranger: ['ranger', 'warrior', 'cleric', 'mage'], thief: ['thief'],
+    assassin: ['assassin', 'thief'], mage: ['mage'], illusionist: ['mage'], cleric: ['cleric'], druid: ['druid', 'cleric'] };
+  for (const k of CLASSES) {
+    const c = newCharacter({ cls: k.id }); const seen = new Map(); let n = 0;
+    for (const p of Object.keys(FACT)) at(c, p).push(FACT[p]());
+    // une marque unique dans chaque champ vide (texte ou nombre) ; les corrections manuelles remplacent les totaux
+    const walk = (o, pre) => {
+      for (const [f, x] of Object.entries(o)) {
+        const q = pre + f;
+        if (/^(archived|history|createdAt|updatedAt|talents|identity\.(portraitId|rules))$/.test(q) || /slots\.\d+\.level$/.test(q) || (/^classData\.(\w+)/.test(q) && !uses[k.id].includes(q.split('.')[1]) && q !== 'classData')) continue;
+        if (x && typeof x === 'object') walk(x, q + '.');
+        else if (x === null) seen.set(q, String(o[f] = 70000 + n++));
+        else if (x === '' && f !== 'masteryId') seen.set(q, o[f] = `t${n++}z`);
+        else if (f === 'known') o[f] = true;
+      }
+    };
+    walk(c, '');
+    const html = buildPrint('sheet', c);
+    assert.deepEqual([...seen].filter(([, t]) => !html.includes(t)).map(([q]) => q), [], k.id);
+  }
 });

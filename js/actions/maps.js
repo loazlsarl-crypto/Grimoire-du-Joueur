@@ -2,7 +2,7 @@
 import { newMap, cloneMap, noteNumbers, mapGraph, unlinkMap, pushUndo, stepHistory, contentBounds, extentLabel } from '../data/maps.js';
 import { copySelection, rotateSelection, applySelection, removeSelection, covered } from '../data/mapedit.js';
 import { AMBIENCES, AMBIENCE_IDS, DEFAULT_AMBIENCE } from '../data/ambiences.js';
-import { nowIso, markDeleted } from '../data/model.js';
+import { nextStamp, markDeleted } from '../data/model.js';
 import { openDialog, confirmDialog, toast } from '../ui/dialogs.js';
 import { buildMapPrint } from '../ui/print.js';
 import { loadSkin } from '../ui/components/textures.js';
@@ -10,7 +10,7 @@ import { currentSelection } from '../ui/components/mapeditor.js';
 import { drawMap, drawAmbience, currentMap, cellSize, CELL_MIN, CELL_MAX } from '../ui/components/mapcanvas.js';
 import { printHtml } from './backup.js';
 
-const changed = (ctx, m) => { m.updatedAt = nowIso(); ctx.save(); };
+const changed = (ctx, m) => { m.updatedAt = nextStamp(m.updatedAt); ctx.save(); };
 // tracé modifié : ce qui avait été annulé ne peut plus être rétabli
 const drawn = (ctx, m) => { if (ctx.ui.mapRedo) delete ctx.ui.mapRedo[m.id]; changed(ctx, m); ctx.render(); };
 const history = (ctx, from, to, empty) => {
@@ -32,11 +32,16 @@ const onSelection = (ctx, op, refused) => {
 };
 const open = (ctx, m) => { ctx.ui.mapId = m ? m.id : null; ctx.save(); ctx.render(); };
 
-// Image du plan à taille fixe, indépendante du zoom de l'écran.
+// Image du plan à taille fixe, indépendante du zoom de l'écran ; null si le navigateur ne peut pas la dessiner.
+// Un canvas trop grand reste vide sans erreur (Safari s'arrête à 16 millions de pixels) : second essai plus petit.
 function snapshotCanvas(m, opts = {}) {
-  const off = document.createElement('canvas');
-  drawMap(off, m, 32, { scale: 1, ...opts });
-  return off;
+  for (const pixels of [4e7, 1.6e7]) {
+    const off = document.createElement('canvas');
+    drawMap(off, m, 32, { scale: 1, pixels, ...opts });
+    try { if (off.getContext('2d').getImageData(0, 0, 1, 1).data[3]) return off; } catch { /* pas assez de mémoire */ }
+  }
+  toast('Ce plan est trop étendu pour en faire une image sur cet appareil.');
+  return null;
 }
 
 function setAmbience(ctx, id) {
@@ -72,7 +77,8 @@ export const actions = {
     if (m) { ctx.ui.mapId = m.id; ctx.render(); }
   },
 
-  'map-tool'(b, ctx) { ctx.ui.mapTool = b.dataset.tool; ctx.render(); },
+  // un autre outil modifie le plan : la sélection, qui en garde une copie, ne vaut plus
+  'map-tool'(b, ctx) { if (ctx.ui.mapTool !== b.dataset.tool) ctx.ui.mapSel = null; ctx.ui.mapTool = b.dataset.tool; ctx.render(); },
 
   'map-zoom'(b, ctx) { ctx.ui.mapCell = Math.max(CELL_MIN, Math.min(CELL_MAX, cellSize(ctx) + Number(b.dataset.step))); ctx.render(); },
 
@@ -94,7 +100,7 @@ export const actions = {
 
   // salle, couloir ou objet sélectionné avec l'outil « Modifier »
   'map-sel-copy'(_b, ctx) { onSelection(ctx, copySelection, 'Pas de place libre pour la copie.'); },
-  'map-sel-rotate'(_b, ctx) { onSelection(ctx, rotateSelection); },
+  'map-sel-rotate'(_b, ctx) { onSelection(ctx, rotateSelection, 'Trop près du bord du plan pour tourner.'); },
   'map-sel-remove'(_b, ctx) {
     const m = currentMap(ctx); const sel = currentSelection(ctx, m);
     if (!sel) return;
@@ -117,7 +123,7 @@ export const actions = {
     const m = currentMap(ctx);
     if (!m || !(await confirmDialog('Supprimer ce plan ?', `« ${m.name} » sera supprimé définitivement.`, { ok: 'Supprimer', danger: true }))) return;
     ctx.db.maps.splice(ctx.db.maps.indexOf(m), 1);
-    markDeleted(ctx.db, m.id);
+    markDeleted(ctx.db, m.id, m.updatedAt);
     unlinkMap(ctx.db.maps, m.id);
     for (const k of ['mapUndo', 'mapRedo']) if (ctx.ui[k]) delete ctx.ui[k][m.id];
     open(ctx, ctx.db.maps[0]);
@@ -135,16 +141,18 @@ export const actions = {
     const m = currentMap(ctx);
     if (!m) return;
     await loadSkin(m);
-    snapshotCanvas(m).toBlob(async (blob) => {
-      if ((await ctx.download(`plan-${m.name || 'donjon'}.png`, blob)) === false) toast('Téléchargement impossible ici : utilisez la version autonome.');
+    snapshotCanvas(m)?.toBlob(async (blob) => {
+      if (!blob || (await ctx.download(`plan-${m.name || 'donjon'}.png`, blob)) === false) toast('Téléchargement impossible ici : utilisez la version autonome.');
     }, 'image/png');
   },
 
   'map-print'(_b, ctx) {
     const m = currentMap(ctx);
     if (!m) return;
+    const image = snapshotCanvas(m, { plain: true });
+    if (!image) return;
     const portals = mapGraph(ctx.db.maps).find((g) => g.map === m).portals.map((p) => `${p.letter} → ${p.target ? p.target.name || 'Sans nom' : 'à relier'}`);
-    printHtml(ctx, buildMapPrint(m, snapshotCanvas(m, { plain: true }).toDataURL('image/png'), noteNumbers(m), portals));
+    printHtml(ctx, buildMapPrint(m, image.toDataURL('image/png'), noteNumbers(m), portals));
   },
 };
 

@@ -1,6 +1,6 @@
 // Impression A4 noir et blanc : fiche remplie ou formulaires vierges.
 import { ATTRIBUTES, SAVES, AC_PARTS, COINS, THIEF_SKILLS, THIEF_COLS, COMBAT_SITUATIONS, QUEST_STATUS, CLASS_POWERS, classLabel, ofClass, magicWords, newCharacter } from '../data/model.js';
-import { tacoEffective, acTotal, acRear, saveFinal, weaponTaco, itemWeight, inventoryLoad, thiefTotal, slotSummary, xpRunning, fmt, fmtWeight } from '../rules/calc.js';
+import { tacoEffective, acTotal, acRear, saveFinal, weaponTaco, weaponHit, weaponDmg, itemWeight, inventoryLoad, thiefTotal, slotSummary, xpRunning, fmt, fmtWeight } from '../rules/calc.js';
 import { esc } from './dom.js';
 import { extentLabel } from '../data/maps.js';
 import { ALL_TALENTS, COMPETENCES, EQUIP_SLOTS, BACKGROUND_FIELDS, COMPANION_FIELDS } from '../data/catalog.js';
@@ -10,9 +10,11 @@ const v = (x) => esc(x === null || x === undefined ? '' : x);
 const box = (label, value, cls = '') => `<div class="pbox ${cls}"><span>${esc(label)}</span><b>${v(value)}</b></div>`;
 const pad = (rows, n) => rows.concat(Array.from({ length: Math.max(0, n - rows.length) }, () => ({})));
 const check = (b) => (b ? '☒' : '☐');
+// Total signé suivi de ses parties, comme les colonnes de l'en-tête : « +3 (1 / 2 / –) ».
+const split = (r, parts) => (r.value === null ? '' : v(`${r.value >= 0 ? '+' : ''}${r.value} (${parts.map((x) => x ?? '–').join(' / ')})`));
 
-function table(headers, rows, cols) {
-  return `<table class="ptbl"><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
+function table(headers, rows, cols, cls = '') {
+  return `<table class="ptbl ${cls}"><thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>
     ${rows.map((r) => `<tr>${cols.map((f) => `<td>${typeof f === 'function' ? f(r) : v(r[f])}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
@@ -50,14 +52,14 @@ function combatPage(c, blank) {
       ${box('TACO de base', cb.tacoBase)}${box('Bonus / malus', cb.tacoMod)}${box('TACO effectif', val(tacoEffective(cb)))}${box('CA totale', val(acTotal(cb)))}${box('CA de dos', val(acRear(cb)))}</div>
     ${band('Classe d’armure et jets de protection')}
     <div class="two">${table(['Protection', 'CA / mod.'], AC_PARTS.map(([k, l]) => ({ l: l + (cb.acNames?.[k] ? ' : ' + cb.acNames[k] : ''), x: cb.ac[k] })), ['l', 'x'])}
-      ${table(['Jet de protection', 'Base', 'Mod.', 'Final'], SAVES.map(([k, l]) => ({ l, ...cb.saves[k], f: blank ? '' : fmt(saveFinal(cb.saves[k]).value) })), ['l', 'base', 'mod', 'f'])}</div>
+      ${table(['Jet de protection', 'Base', 'Mod.', 'Autre', 'Final'], SAVES.map(([k, l]) => ({ l, ...cb.saves[k], f: blank ? '' : fmt(saveFinal(cb.saves[k]).value) })), ['l', 'base', 'mod', 'other', 'f'])}</div>
     ${band('Armes et attaques')}
-    ${table(['Arme', 'Bonus toucher', 'TACO final', 'Dégâts P/M', 'Dégâts G', 'Portée', 'Type', 'Att. / rd'], pad(cb.weapons, 6),
-      ['name', 'hitBonus', (w) => (w.id ? v(fmt(weaponTaco(w, cb, c.classData.warrior.masteries.find((m) => m.id === w.masteryId)).value)) : ''), 'dmgSM', 'dmgL', 'range', 'type', 'attacks'])}
+    ${table(['Arme', 'Toucher (Force / Magie / autre)', 'TACO final', 'Dégâts P/M', 'Dégâts G', 'Bonus dégâts (Force / Magie)', 'Portée', 'Type', 'Att. / rd', 'Mun.'], pad(cb.weapons, 6),
+      [(w) => v(w.name) + (w.equipped ? ' (équipée)' : ''), (w) => (w.id ? split(weaponHit(w), [w.hitStr, w.hitMagic, w.hitBonus]) : ''), (w) => (w.id ? v(fmt(weaponTaco(w, cb, c.classData.warrior.masteries.find((m) => m.id === w.masteryId)).value)) : ''), 'dmgSM', 'dmgL', (w) => (w.id ? split(weaponDmg(w), [w.dmgStr, w.dmgMagic]) : ''), 'range', 'type', 'attacks', 'ammo'], 'arms')}
     ${band('Suivi en combat')}
-    <div class="pgrid">${box('Munitions restantes', cb.ammo)}${box('Effet en cours / durée', cb.effects.map((e) => `${e.name} (${e.duration ?? '—'} ${e.unit})`).join(' ; '), 'w2')}${box('Fatigue / état', cb.fatigue)}</div>
+    <div class="pgrid">${box('Munitions restantes', cb.ammo)}${box('Effet en cours / durée', cb.effects.map((e) => `${e.name} (${e.duration ?? '—'} ${Number(e.duration) === 1 ? e.unit.replace(/s$/, '') : e.unit})${e.notes ? ' : ' + e.notes : ''}`).join(' ; '), 'w2')}${box('Fatigue / état', cb.fatigue)}</div>
     ${box('Effets temporaires, blessures et notes', cb.wounds, 'tall')}`;
-  return page(c, 'Combat', 'Combat et protection', 'Santé, classe d’armure, TACO, sauvegardes et attaques.', body, blank);
+  return page(c, 'Combat', 'Combat et protection', 'Santé, classe d’armure, TACO, jets de protection et attaques.', body, blank);
 }
 
 function inventoryPage(c, blank) {
@@ -115,7 +117,9 @@ function thiefPage(c, blank) {
   const t = c.classData.thief;
   const body = `${band('Compétences de voleur (%)')}
     ${table(['Compétence', ...THIEF_COLS.map(([, l]) => l), 'Total %'], THIEF_SKILLS.map(([k, l]) => ({ l, ...t.skills[k], tot: blank ? '' : fmt(thiefTotal(t.skills[k]).value) })), ['l', ...THIEF_COLS.map(([k]) => k), 'tot'])}
-    <div class="pgrid">${box('Multiplicateur d’attaque sournoise', t.backstab)}${box('Outils / trousse', t.tools)}${box('Points restants à répartir', t.pointsLeft)}</div>
+    <div class="pgrid g4">${box('Attaque dans le dos : dégâts', t.backstab)}${box('Attaque dans le dos : bonus toucher', t.backstabHit)}${box('Outils / trousse', t.tools)}${box('Points restants à répartir', t.pointsLeft)}</div>
+    ${band('Poisons')}
+    ${table(['Nom du poison', 'Type', 'Durée', 'Jet réussi', 'Jet raté'], pad(t.poisons, 4), ['name', 'type', 'duration', 'success', 'fail'])}
     ${band('Repérage, pièges et serrures')}
     ${table(['Lieu / objet', 'Indice / méthode', 'Résultat / effets'], pad(t.traps, 5), ['place', 'clue', 'result'])}
     ${band('Infiltration et contacts')}
@@ -128,6 +132,12 @@ function slotsTable(m, blank) {
     const sum = slotSummary(m, i + 1);
     return { l: i + 1, base: s.base, bonus: s.bonus, t: blank ? '' : fmt(sum.total), u: blank || !sum.prepared ? '' : `${sum.cast} / ${sum.remaining}` };
   }), ['l', 'base', 'bonus', 't', 'u']);
+}
+
+// Sorts connus, par niveau, avec tous leurs détails.
+function spellTable(m, w, min) {
+  return table(['Niv.', w.name, w.school, 'Réf.', 'Portée', 'Durée', 'Temps inc.', 'Cible / zone', 'Jet de prot.', 'Composantes / notes'], pad([...m.spells].sort((a, b) => (a.level ?? 99) - (b.level ?? 99)), min),
+    ['level', 'name', 'school', 'ref', 'range', 'duration', 'castTime', 'target', 'save', (s) => v([s.components, s.notes].filter(Boolean).join(' · '))], 'spells');
 }
 
 function prepPage(c, key, blank) {
@@ -152,7 +162,7 @@ function magePages(c, blank) {
     <div class="pgrid">${box('Chance d’apprendre un sort', m.learnChance)}${box('Maximum de sorts par niveau', m.maxPerLevel)}${box('Temps / conditions d’étude', m.study)}</div>
     ${band('Sorts par niveau')}${slotsTable(m, blank)}
     ${band('Grimoire – sorts connus')}
-    ${table(['Niv.', 'Nom du sort', 'École', 'Réf. / page', 'Composantes / notes'], pad([...m.spells].sort((a, b) => (a.level ?? 99) - (b.level ?? 99)), 9), ['level', 'name', 'school', 'ref', (s) => v([s.components, s.notes].filter(Boolean).join(' · '))])}`;
+    ${spellTable(m, magicWords(c.identity.cls, 'mage'), 9)}`;
   return page(c, classLabel(c.identity.cls), `Grimoire ${ofClass(c.identity.cls === 'ranger' ? 'mage' : c.identity.cls)}`, 'École, capacités, emplacements et sorts connus.', body, blank) + prepPage(c, 'mage', blank);
 }
 
@@ -167,7 +177,7 @@ function clericPages(c, blank) {
     ${band('Devoirs religieux')}
     ${box('Préceptes, prières, obligations et restrictions de la foi', m.duties, 'tall')}
     ${band(magicWords(c.identity.cls, 'cleric').book)}
-    ${table(['Niv.', magicWords(c.identity.cls, 'cleric').name, 'Sphère', 'Réf. / page', 'Notes'], pad(m.spells, 4), ['level', 'name', 'school', 'ref', 'notes'])}`;
+    ${spellTable(m, magicWords(c.identity.cls, 'cleric'), 4)}`;
   return page(c, classLabel(c.identity.cls), 'Foi et magie divine', 'Divinité, sphères, sorts et renvoi des morts-vivants.', body, blank) + prepPage(c, 'cleric', blank);
 }
 

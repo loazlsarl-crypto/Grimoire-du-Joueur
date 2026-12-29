@@ -139,6 +139,20 @@ export function uid() {
 
 export const nowIso = () => new Date().toISOString();
 
+// Date de modification, toujours postérieure à la précédente : si l'horloge de l'appareil retarde sur
+// celle d'un autre, la synchronisation garderait sinon l'ancienne version.
+export function nextStamp(prev) {
+  const now = nowIso(), t = Date.parse(prev);
+  return typeof prev === 'string' && prev >= now && t ? new Date(t + 1).toISOString() : now;
+}
+// Dates d'un personnage ou d'un plan lues dans un fichier : une date illisible fausserait les comparaisons.
+const isoDate = (v) => { const t = typeof v === 'string' ? Date.parse(v) : NaN; return Number.isNaN(t) ? null : new Date(t).toISOString(); };
+function checkDates(x) {
+  x.createdAt = isoDate(x.createdAt) || nowIso();
+  x.updatedAt = isoDate(x.updatedAt) || x.createdAt;
+  return x;
+}
+
 // ---------- fabriques ----------
 const n = () => null; // valeur numérique vide (distincte de 0)
 
@@ -280,25 +294,40 @@ export function setPath(obj, path, value) {
   }
   const last = segs[segs.length - 1];
   if (last.startsWith('@')) throw new Error('Chemin invalide');
-  if (last === '__proto__' || last === 'constructor' || last === 'prototype') throw new Error('Chemin interdit');
+  if (segs.some((s) => s === '__proto__' || s === 'constructor' || s === 'prototype')) throw new Error('Chemin interdit');
   cur[last] = value;
 }
 
 // ---------- migration / normalisation ----------
 function isObj(v) { return v && typeof v === 'object' && !Array.isArray(v); }
 
-// Complète récursivement un objet avec les valeurs par défaut sans écraser les saisies.
+// Valeur du type attendu : null ou un nombre par défaut → nombre (« 1,5 » accepté) ou vide ; texte par défaut
+// → texte. L'application n'enregistre rien d'autre : seul un fichier modifié à la main est concerné, et un
+// texte à la place d'un nombre fausserait les calculs ou entrerait dans la page sans être échappé.
+const TEXT_OR_NULL = ['portraitId', 'activeCharacterId', 'lastBackupAt'];
+function coerce(k, v, dv) {
+  if (TEXT_OR_NULL.includes(k)) return typeof v === 'string' ? v : null;
+  if (typeof dv === 'string') return typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '';
+  if (typeof dv === 'boolean') return !!v;
+  const x = typeof v === 'string' && v.trim() ? Number(v.trim().replace(',', '.')) : v;
+  return Number.isFinite(x) ? x : null;
+}
+
+// Complète récursivement un objet avec les valeurs par défaut sans écraser les saisies ; une partie
+// d'un autre type que prévu (fichier abîmé) est remplacée par sa valeur par défaut.
 function fillDefaults(target, defaults) {
   if (!isObj(target)) return structuredClone(defaults);
   for (const [k, dv] of Object.entries(defaults)) {
     if (!(k in target) || target[k] === undefined) target[k] = structuredClone(dv);
-    else if (isObj(dv) && isObj(target[k])) fillDefaults(target[k], dv);
-    else if (Array.isArray(dv) && !Array.isArray(target[k])) target[k] = structuredClone(dv);
+    else if (isObj(dv)) target[k] = fillDefaults(target[k], dv);
+    else if (!Array.isArray(dv)) target[k] = coerce(k, target[k], dv);
+    else if (!Array.isArray(target[k])) target[k] = [];
   }
   return target;
 }
 
 function ensureIds(list) {
+  if (!Array.isArray(list)) return [];
   const seen = new Set();
   for (const row of list) {
     if (!isObj(row)) continue;
@@ -313,12 +342,15 @@ const LIST_PATHS = Object.keys(ROW_FACTORIES).concat(['history', 'classData.mage
 export function normalizeCharacter(raw) {
   const c = fillDefaults(isObj(raw) ? raw : {}, newCharacter());
   if (typeof c.id !== 'string' || !c.id) c.id = uid();
+  checkDates(c);
   if (!CLASSES.some((k) => k.id === c.identity.cls)) c.identity.cls = 'warrior';
   if (!isSource(c.identity.rules)) c.identity.rules = 'book';
   for (const p of LIST_PATHS) {
     const v = getPath(c, p);
-    if (Array.isArray(v)) setPath(c, p, ensureIds(v));
-    else setPath(c, p, []);
+    setPath(c, p, ensureIds(v));
+    if (!ROW_FACTORIES[p]) continue;
+    const { id: _id, ...cols } = ROW_FACTORIES[p]();
+    for (const row of getPath(c, p)) for (const [k, dv] of Object.entries(cols)) row[k] = coerce(k, row[k], dv);
   }
   for (const k of ['mage', 'cleric']) {
     const m = c.classData[k];
@@ -340,15 +372,16 @@ function toInt(v, d) { const x = Number(v); return Number.isFinite(x) ? Math.tru
 export function migrateDatabase(raw) {
   const db = fillDefaults(isObj(raw) ? raw : {}, newDatabase());
   db.schemaVersion = SCHEMA_VERSION;
-  db.maps = Array.isArray(db.maps) ? db.maps.filter(isObj) : [];
+  db.maps = ensureIds(db.maps).map(checkDates);
   db.deleted = Object.fromEntries(Object.entries(isObj(db.deleted) ? db.deleted : {}).filter(([k, v]) => typeof k === 'string' && typeof v === 'string'));
-  db.characters = (Array.isArray(db.characters) ? db.characters : []).filter(isObj).map(normalizeCharacter);
+  db.characters = ensureIds(db.characters).map(normalizeCharacter);
   if (!db.characters.some((c) => c.id === db.activeCharacterId)) db.activeCharacterId = db.characters[0]?.id ?? null;
   return db;
 }
 
 // Suppression définitive d'un personnage ou d'un plan : mémorisée pour la synchronisation en ligne.
-export function markDeleted(db, id) { if (id) (db.deleted ||= {})[id] = nowIso(); }
+// updatedAt : dernière modification de l'élément supprimé (la suppression doit être plus récente).
+export function markDeleted(db, id, updatedAt) { if (id) (db.deleted ||= {})[id] = nextStamp(updatedAt); }
 
 // ---------- export / import ----------
 export function buildExport(characters, { portraits = {}, scope = 'character', maps = [] } = {}) {
@@ -381,7 +414,7 @@ export function parseImport(text) {
       if (typeof v === 'string' && /^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(v)) portraits[k] = v;
     }
   }
-  return { ok: true, errors: [], characters, portraits, maps: Array.isArray(data.maps) ? data.maps.filter(isObj) : [] };
+  return { ok: true, errors: [], characters: ensureIds(characters), portraits, maps: ensureIds(data.maps).map(checkDates) };
 }
 
 // Duplique un personnage avec de nouveaux identifiants partout (relations remappées).
@@ -399,6 +432,9 @@ export function cloneCharacter(c, { suffix = ' (copie)' } = {}) {
   // relations par id
   for (const w of copy.combat.weapons) if (w.masteryId && map.has(w.masteryId)) w.masteryId = map.get(w.masteryId);
   for (const k of ['mage', 'cleric']) for (const p of copy.classData[k].preparations) if (map.has(p.spellId)) p.spellId = map.get(p.spellId);
+  for (const h of copy.history) for (const ch of Array.isArray(h.changes) ? h.changes : []) { // annulation des actions passées
+    if (typeof ch?.path === 'string') ch.path = splitPath(ch.path).map((s) => (map.has(s.slice(1)) ? '@' + map.get(s.slice(1)) : s)).join('.');
+  }
   copy.id = uid();
   const t = nowIso();
   copy.createdAt = t; copy.updatedAt = t;

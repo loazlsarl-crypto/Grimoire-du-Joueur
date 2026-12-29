@@ -203,10 +203,12 @@ export function drawOverlay(canvas, view, cell, { preview = null, selection = nu
 // view : zone affichée { x, y, cols, rows } en cases (par défaut le dessin et une case de marge).
 // region : ne redessine que cette partie d'un canvas déjà dessiné avec la même vue (case peinte…).
 // plain : dessin au trait quelle que soit l'ambiance (impression en noir et blanc)
-export function drawMap(canvas, m, cell, { view = mapView(m, { minCols: 8, minRows: 6 }), region = null, scale = window.devicePixelRatio || 1, plain = false } = {}) {
+// pixels : surface maximale de l'image
+export function drawMap(canvas, m, cell, { view = mapView(m, { minCols: 8, minRows: 6 }), region = null, scale = window.devicePixelRatio || 1, plain = false, pixels = 4e7 } = {}) {
   const W = view.cols * cell, H = view.rows * cell;
   // un très grand plan reste dessinable : la finesse baisse avant la limite des navigateurs
-  scale = Math.max(0.1, Math.min(scale, 16000 / W, 16000 / H, Math.sqrt(1.2e8 / (W * H))));
+  const max = Math.min(16000 / W, 16000 / H, Math.sqrt(pixels / (W * H)));
+  if (scale > max) scale = cell * max > 2 ? Math.floor(cell * max) / cell : max; // cases d'un nombre entier de pixels : image nette
   const g = canvas.getContext('2d');
   if (!region) {
     canvas.width = Math.round(W * scale); canvas.height = Math.round(H * scale);

@@ -23,11 +23,11 @@ function show(ctx, r) {
 
 export const actions = {
   roll(b, ctx) {
-    const count = parseNum(ctx.ui.diceCount ?? 1, { min: 1 }) ?? 1;
-    const mod = parseNum(ctx.ui.diceMod ?? 0) ?? 0;
+    const count = parseNum(ctx.ui.diceCount, { min: 1 }), mod = parseNum(ctx.ui.diceMod); // vide → null, illisible → undefined
     if (count === undefined || count > 100) { toast('Nombre de dés : 1 à 100.'); return; }
+    if (mod === undefined) { toast('Modificateur : nombre entier attendu (ex. +2 ou -1).'); return; }
     let r;
-    try { r = rollDice({ sides: Number(b.dataset.sides), count, mod }); } catch (e) { toast(e.message); return; }
+    try { r = rollDice({ sides: Number(b.dataset.sides), count: count ?? 1, mod: mod ?? 0 }); } catch (e) { toast(e.message); return; }
     show(ctx, r);
   },
 

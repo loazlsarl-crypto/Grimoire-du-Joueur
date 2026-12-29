@@ -110,5 +110,5 @@ export const COMPANION_FIELDS = [['name', 'Nom'], ['kind', 'Race / classe'], ['l
   ['str', 'FOR'], ['dex', 'DEX'], ['con', 'CON'], ['int', 'INT'], ['wis', 'SAG'], ['cha', 'CHA'], ['ac', 'Classe d’armure'], ['acRear', 'CA de dos'], ['alignment', 'Alignement']];
 
 // Talents choisis par un personnage.
-export const talentCount = (c) => ALL_TALENTS.reduce((a, t) => a + (c.talents[t.id]?.ranks || 0), 0);
+export const talentCount = (c) => ALL_TALENTS.reduce((a, t) => a + (Number(c.talents[t.id]?.ranks) || 0), 0);
 export const chosenTalents = (c) => ALL_TALENTS.filter((t) => c.talents[t.id]?.ranks > 0);

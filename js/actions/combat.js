@@ -8,6 +8,7 @@ import { pickDialog } from '../ui/components/picker.js';
 // Montant : bouton rapide (data-amount), champ voisin (data-from) ou question.
 async function hp(kind, b, ctx) {
   const c = ctx.c;
+  if (isEmpty(c.combat.hpCur) && isEmpty(c.combat.hpMax)) { toast('Renseignez d’abord les PV dans l’écran Combat.'); return; } // vide ≠ 0
   const src = b.dataset.from && document.getElementById(b.dataset.from);
   let amount;
   if (b.dataset.amount) amount = Number(b.dataset.amount);
@@ -19,8 +20,9 @@ async function hp(kind, b, ctx) {
     if (!amount) return;
   }
   const r = applyHp(c.combat, kind, amount, ctx.db.settings);
+  const from = c.combat.hpCur;
   c.combat.hpCur = r.after;
-  ctx.addHistory(c, 'hp', `${kind === 'damage' ? 'Dégâts' : 'Soins'} ${amount} : PV ${r.before} → ${r.after}`, [{ path: 'combat.hpCur', delta: r.delta }]);
+  ctx.addHistory(c, 'hp', `${kind === 'damage' ? 'Dégâts' : 'Soins'} ${amount} : PV ${r.before} → ${r.after}`, [{ path: 'combat.hpCur', delta: r.delta, from, to: r.after }]);
   ctx.ui.hpFlash = r.delta ? kind : '';
   ctx.touch(c); ctx.render();
   ctx.ui.hpFlash = '';

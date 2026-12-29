@@ -12,7 +12,7 @@ const SHORT = Object.fromEntries(ATTRIBUTES.map((a) => [a.id, a.short]));
 // Avertissements indicatifs : rien n'est interdit, le MJ tranche.
 function talentWarnings(t, c) {
   const w = [];
-  if (t.cls && t.cls !== classGroup(c.identity.cls)) w.push(`réservé ${classLabel(t.cls).toLowerCase()}`);
+  if (t.cls && t.cls !== classGroup(c.identity.cls)) w.push(`réservé au ${classLabel(t.cls).toLowerCase()}`);
   if (t.req) {
     const sc = c.attributes[t.req.attr].score;
     if (!isEmpty(sc) && Number(sc) < t.req.min) w.push(`${SHORT[t.req.attr]} ${t.req.min} requis`);
@@ -40,14 +40,14 @@ function talentRow(t, c) {
 export function render(c, ctx) {
   const ui = ctx.ui;
   const toggle = (id, key, label, cls = '') => `<label class="check${cls}" for="${id}"><input type="checkbox" id="${id}" data-ui="${key}" data-rerender="1"${ui[key] ? ' checked' : ''}><span>${label}</span></label>`;
-  const comps = `<p class="hint">Cochez les compétences connues. Base calculée d’après les caractéristiques (arrondi inférieur), plus les points répartis ; correction possible. ${esc(COMPETENCE_RULE)}.</p>
+  const comps = `<p class="hint">Cochez les compétences connues. Base calculée d’après les caractéristiques (arrondi à l’entier inférieur), plus les points répartis ; correction possible. ${esc(COMPETENCE_RULE)}.</p>
     <p class="comp-budget">Points répartis : <b data-out="compSpent">0</b> %<span data-out="compBudget"></span></p>
     <div class="row-actions">${toggle('comp-only', 'compOnly', 'Connues seulement')}${toggle('comp-edit', 'compEdit', 'Répartir les points', ' phone-only')}</div>
     <div class="tbl-wrap"><table class="tbl comps stack${ui.compOnly ? ' only' : ''}${ui.compEdit ? ' edit' : ''}"><thead><tr><th>Compétence</th><th>Connue</th><th>Base %</th><th>Points répartis</th><th>Correction</th><th>Total %</th><th>Jet</th></tr></thead><tbody>
     ${COMPETENCES.map((k) => {
       const st = c.competences[k.id];
       return `<tr class="${st.known ? '' : 'unknown'}"><th scope="row">${esc(k.name)}${k.cls ? `<span class="tag">${esc(classLabel(k.cls))}</span>` : ''}<small class="detail">${esc(competenceFormula(k))}</small></th>
-        <td class="c-known">${field(`competences.${k.id}.known`, st.known, { kind: 'check', label: 'Connue' })}</td>
+        <td class="c-known">${field(`competences.${k.id}.known`, st.known, { kind: 'check', label: 'Connue', attrs: `aria-label="Connue : ${esc(k.name)}"` })}</td>
         <td class="c-pts c-base"><output data-out="cb:${k.id}">—</output></td>
         <td class="c-pts c-bonus">${field(`competences.${k.id}.bonus`, st.bonus, { kind: 'num', min: 0, aria: `${k.name} : points répartis` })}</td>
         <td class="c-pts c-man">${field(`competences.${k.id}.manual`, st.manual, { kind: 'num', min: 0, aria: `${k.name} : correction manuelle`, placeholder: 'auto' })}</td>

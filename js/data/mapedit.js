@@ -68,10 +68,12 @@ export function moveSelection(sel, dx, dy) {
   return shifted(sel, (p) => ({ ...p, x: p.x + dx, y: p.y + dy }));
 }
 
-// Quart de tour vers la droite, autour du centre.
+// Quart de tour vers la droite, autour du centre ; null si la sélection sortait des limites du plan.
 export function rotateSelection(sel) {
   const b = selectionBox(sel); const d = Math.trunc((b.x1 - b.x0 - (b.y1 - b.y0)) / 2);
-  return shifted(sel, (p) => ({ ...p, x: b.x0 + d + (b.y1 - p.y), y: b.y0 - d + (p.x - b.x0) }));
+  const x0 = b.x0 + d, y0 = b.y0 - d;
+  if (!inside(null, x0, y0) || !inside(null, x0 + b.y1 - b.y0, y0 + b.x1 - b.x0)) return null;
+  return shifted(sel, (p) => ({ ...p, x: x0 + (b.y1 - p.y), y: y0 + (p.x - b.x0) }));
 }
 
 // Nouvelle taille d'une salle régulière. Les terrains peints restent en place ; une porte posée contre un
@@ -100,7 +102,7 @@ export function resizeSelection(sel, m, to) {
 export function copySelection(sel, m) {
   const b = selectionBox(sel); const w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1;
   const room = sel.cells[0]?.room ? uid() : null;
-  const copy = { ...sel, cells: sel.cells.map((c) => ({ ...c, room })), tokens: sel.tokens.map((t) => ({ ...t, id: uid() })), links: [],
+  const copy = { ...sel, cells: sel.cells.map((c) => ({ ...c, room })), tokens: sel.tokens.map((t) => ({ ...(m.tokens.find((o) => o.id === t.id) || t), id: uid() })), links: [],
     base: { cells: m.cells, rooms: m.rooms || {}, tokens: m.tokens, links: m.links } };
   copy.order = [...m.tokens.map((t) => t.id), ...copy.tokens.map((t) => t.id)];
   if (sel.type === 'token') { // un objet : première case de sol libre autour

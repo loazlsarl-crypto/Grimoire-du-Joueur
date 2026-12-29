@@ -44,13 +44,13 @@ export const actions = {
 
   async 'del-char'(b, ctx) {
     const db = ctx.db;
-    const i = db.characters.findIndex((x) => x.id === b.dataset.id);
-    if (i < 0) return;
-    const c = db.characters[i];
+    const c = db.characters.find((x) => x.id === b.dataset.id);
+    if (!c) return;
     const ok = await confirmDialog('Supprimer définitivement ?', `« ${c.identity.name || 'Sans nom'} » sera supprimé de cet appareil. Pensez à l’exporter avant si besoin. Cette action est irréversible.`, { ok: 'Supprimer', danger: true });
     if (!ok) return;
-    db.characters.splice(i, 1);
-    markDeleted(db, c.id);
+    const i = db.characters.findIndex((x) => x.id === c.id); // la synchronisation a pu changer la liste entre-temps
+    if (i >= 0) db.characters.splice(i, 1);
+    markDeleted(db, c.id, c.updatedAt);
     if (db.activeCharacterId === c.id) db.activeCharacterId = db.characters.find((x) => !x.archived)?.id ?? db.characters[0]?.id ?? null;
     await ctx.portraits.dropIfUnused(c.identity.portraitId);
     ctx.save(); ctx.render();

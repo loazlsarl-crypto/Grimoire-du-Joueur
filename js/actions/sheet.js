@@ -15,10 +15,12 @@ export const actions = {
     ctx.touch(c); ctx.render();
   },
 
-  'lang-toggle'(b, ctx) {
+  async 'lang-toggle'(b, ctx) {
     const c = ctx.c; const name = b.dataset.name;
     const i = c.languages.findIndex((l) => l.name.trim().toLowerCase() === name.toLowerCase());
-    if (i >= 0) c.languages.splice(i, 1);
+    const l = c.languages[i];
+    if (l && (l.read || l.written || l.notes) && !(await confirmDialog('Retirer cette langue ?', `Ce qui est noté pour « ${l.name} » (lu, écrit, notes) sera effacé.`, { ok: 'Retirer', danger: true }))) return;
+    if (l) c.languages.splice(c.languages.indexOf(l), 1);
     else c.languages.push({ id: uid(), name, spoken: true, read: false, written: false, notes: '' });
     ctx.touch(c); ctx.render();
   },
@@ -40,7 +42,7 @@ export const actions = {
     const before = c.identity.xp;
     if (!(await confirmDialog('Reporter le total ?', `« XP actuels » passera de ${before ?? 'vide'} à ${total}.`, { ok: 'Reporter' }))) return;
     c.identity.xp = total;
-    ctx.addHistory(c, 'xp', `XP actuels : ${before ?? 'vide'} → ${total}`, [{ path: 'identity.xp', delta: total - (Number(before) || 0) }]);
+    ctx.addHistory(c, 'xp', `XP actuels : ${before ?? 'vide'} → ${total}`, [{ path: 'identity.xp', delta: total - (Number(before) || 0), from: before, to: total }]);
     ctx.touch(c); ctx.render();
   },
 
@@ -49,6 +51,7 @@ export const actions = {
     const ta = document.getElementById('quick-note');
     const text = ta.value.trim();
     if (!text) { ta.focus(); return; }
+    ctx.ui.quickNote = '';
     c.journal.notes.push({ id: uid(), date: localDate(), text });
     ctx.addHistory(c, 'note', `Note : ${text.slice(0, 60)}`);
     ctx.touch(c); ctx.render();
